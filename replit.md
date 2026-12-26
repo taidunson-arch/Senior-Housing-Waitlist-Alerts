@@ -30,7 +30,7 @@ _Populate as you build — non-obvious choices a reader couldn't infer from the 
 
 ## Product
 
-Collectors live in `artifacts/api-server/src/lib/housing/`. Sources are checked when someone visits (at most hourly); there is no background job.
+Collectors live in `artifacts/api-server/src/lib/housing/`. Sources are checked when someone visits (at most hourly); there is no background job. The Openhouse monthly PDF is found through its housing page and parsed by table borders; if the layout changes, the check fails and the last good listings stay (open ones turn to "Call to ask" about two months after the list date).
 
 ## User preferences
 

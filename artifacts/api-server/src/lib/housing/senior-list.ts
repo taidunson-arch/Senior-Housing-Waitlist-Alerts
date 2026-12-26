@@ -1,288 +1,210 @@
-import { pacificDate, type Listing } from "./types";
+import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
+import { fetchOk, HOMELESS, pacificDate, type Listing, type Stage } from "./types";
 
 /**
- * Senior-only properties transcribed from the Openhouse "All County" list,
- * December 2026 edition. Family, veteran, disability, mixed and entries with no
- * stated senior age rule are left out. Replace the rows with each new edition.
+ * Reads the current Openhouse "All County" list, a monthly PDF holding one
+ * ruled table per county. Only properties whose unit-type heading states a
+ * senior age rule are kept; family, veteran, disability and mixed ones are not.
  */
-const AS_OF = "2026-11-20";
-/** After this long, an "open" status from the list is no longer trusted. */
-const TRUSTED_UNTIL = "2027-01-20";
+export const LIST_PAGE = "https://www.openhousesf.org/housing";
+/** An "open" status is no longer trusted this long after the list's own date. */
+const TRUSTED_DAYS = 61;
 
-const ROWS = [
-  {
-    "name": "Sacramento Senior Homes",
-    "county": "Alameda",
-    "city": "Berkeley",
-    "address": "1501 Blake St",
-    "developer": "SAHA",
-    "minAge": 55,
-    "phone": "(866) 944-8797",
-    "income": "Income up to $4,950 a month for one person. No minimum.",
-    "sourceUrl": "https://housingbayarea.mtc.ca.gov/listing/fe7f99be-20f1-4b9f-947e-a584082f7b45/sacramento_senior_homes_1501_blake_street_berkeley_ca",
-    "applyUrl": "https://housingbayarea.mtc.ca.gov/sign-in?redirectUrl=/applications/start/choose-language&listingId=fe7f99be-20f1-4b9f-947e-a584082f7b45",
-    "note": null
-  },
-  {
-    "name": "Allen Temple Manor",
-    "county": "Alameda",
-    "city": "Oakland",
-    "address": "7607 International Blvd",
-    "developer": "HumanGood",
-    "minAge": 62,
-    "phone": "(510) 567-9782",
-    "income": "The list gives no income limit.",
-    "sourceUrl": "https://www.humangood.org/allen-temple-manor",
-    "applyUrl": "https://www.humangood.org/hubfs/Application%20Package%20Allen%20Temple%20Manor%2004%2025%202022.pdf",
-    "note": "Preference for Bay Area residents living with HIV/AIDS."
-  },
-  {
-    "name": "Allen Temple Gardens",
-    "county": "Alameda",
-    "city": "Oakland",
-    "address": "10121 International Blvd",
-    "developer": "HumanGood",
-    "minAge": 62,
-    "phone": "(510) 383-9190",
-    "income": "The list gives no income limit.",
-    "sourceUrl": "https://www.humangood.org/allen-temple-gardens",
-    "applyUrl": "https://www.humangood.org/hubfs/Application%20Package%20Allen%20Temple%20Gardens%2004%2025%202022.pdf",
-    "note": null
-  },
-  {
-    "name": "Allen Temple Arms I and II",
-    "county": "Alameda",
-    "city": "Oakland",
-    "address": "8135 International Blvd",
-    "developer": "HumanGood",
-    "minAge": 62,
-    "phone": "(510) 562-2771",
-    "income": "The list gives no income limit.",
-    "sourceUrl": "https://www.humangood.org/allen-temple-arms-I-and-II",
-    "applyUrl": "https://www.humangood.org/hubfs/Application%20Package%20Allen%20Temple%20Arms%20I%20and%20II%2004%2025%202022.pdf",
-    "note": null
-  },
-  {
-    "name": "Sojourner Truth Manor",
-    "county": "Alameda",
-    "city": "Oakland",
-    "address": "6015 Martin Luther King Jr. Way",
-    "developer": "HumanGood",
-    "minAge": 62,
-    "phone": "(510) 900-8995",
-    "income": "The list gives no income limit. Rent is 30% of income.",
-    "sourceUrl": "https://www.humangood.org/sojourner-truth",
-    "applyUrl": null,
-    "note": "Call the leasing office to ask for an application."
-  },
-  {
-    "name": "Northgate Terrace",
-    "county": "Alameda",
-    "city": "Oakland",
-    "address": "550 24th Street",
-    "developer": "Northgate Terrace",
-    "minAge": 62,
-    "phone": "(510) 465-9346",
-    "income": "Income from $2,100 a month up to $62,160 a year for one person.",
-    "sourceUrl": "https://www.liveatnorthgateterrace.com/",
-    "applyUrl": "https://northgateterrace.apartmentapplication.info/",
-    "note": null
-  },
-  {
-    "name": "Sylvester Rutledge Manor",
-    "county": "Alameda",
-    "city": "Oakland",
-    "address": "3255 San Pablo Ave",
-    "developer": "Christian Church Homes",
-    "minAge": 55,
-    "phone": "(510) 595-0293",
-    "income": "Minimum $4,250 a month. This is above $45,000 a year, so it may not fit without a voucher.",
-    "sourceUrl": "https://wearecch.org/locations/sylvester-rutledge-manor/",
-    "applyUrl": "https://wearecch.org/wp-content/uploads/SRM-Application-For-Housing-05112026.pdf",
-    "note": null
-  },
-  {
-    "name": "Beth Eden",
-    "county": "Alameda",
-    "city": "Oakland",
-    "address": "1100 Market St",
-    "developer": "Christian Church Homes",
-    "minAge": 62,
-    "phone": "(510) 832-2249",
-    "income": "Income up to $51,800 a year for one person.",
-    "sourceUrl": "https://www.cchnc.org/locations/beth-eden-housing-development/",
-    "applyUrl": null,
-    "note": null
-  },
-  {
-    "name": "Bishop Roy C. Nichols",
-    "county": "Alameda",
-    "city": "Oakland",
-    "address": "1027 60th Street",
-    "developer": "Christian Church Homes",
-    "minAge": 62,
-    "phone": "(510) 285-6044",
-    "income": "Income up to $46,620 a year for one person.",
-    "sourceUrl": "https://www.cchnc.org/locations/bishop-roy-c-nichols/",
-    "applyUrl": null,
-    "note": null
-  },
-  {
-    "name": "Bancroft Senior Homes",
-    "county": "Alameda",
-    "city": "Oakland",
-    "address": "5636 Bancroft Avenue",
-    "developer": "Christian Church Homes",
-    "minAge": 62,
-    "phone": "(510) 534-4000",
-    "income": "Income up to $51,800 a year for one person.",
-    "sourceUrl": "https://www.cchnc.org/locations/bancroft-senior-homes/",
-    "applyUrl": null,
-    "note": null
-  },
-  {
-    "name": "Eskaton Hazel Shirley Manor",
-    "county": "Contra Costa",
-    "city": "El Cerrito",
-    "address": "11025 San Pablo Ave",
-    "developer": "Eskaton",
-    "minAge": 62,
-    "phone": "(510) 232-3430",
-    "income": "Income up to $55,900 a year for one person.",
-    "sourceUrl": "https://discover.eskaton.org/living-options/affordable-housing/",
-    "applyUrl": "https://discover.eskaton.org/wp-content/uploads/2025/08/Eskaton-Hazel-Shirley-Manor-Housing-Application.pdf",
-    "note": null
-  },
-  {
-    "name": "Casa Adobe Apartments",
-    "county": "Contra Costa",
-    "city": "San Pablo",
-    "address": "1924 Church Lane",
-    "developer": "EAH Housing",
-    "minAge": 62,
-    "phone": "(510) 236-3153",
-    "income": "Income from $26,400 up to $71,280 a year for one person.",
-    "sourceUrl": "https://www.eahhousing.org/apartments/casa-adobe/",
-    "applyUrl": "https://casa-adobe-rentcafewebsite.securecafe.com/onlineleasing/casa-adobe/guestlogin.aspx",
-    "note": null
-  },
-  {
-    "name": "Golden Oak Manor",
-    "county": "Contra Costa",
-    "city": "Oakley",
-    "address": "5000 Kelsey Lane",
-    "developer": "EAH Housing",
-    "minAge": 62,
-    "phone": "(925) 625-5223",
-    "income": "Income from $35,640 up to $71,280 a year for one person.",
-    "sourceUrl": "https://www.eahhousing.org/apartments/golden-oak-manor/",
-    "applyUrl": "https://golden-oak-rentcafewebsite.securecafe.com/onlineleasing/golden-oak/guestlogin.aspx",
-    "note": null
-  },
-  {
-    "name": "Nova Ro I, II and III",
-    "county": "Marin",
-    "city": "Novato",
-    "address": "1128 Olive Avenue",
-    "developer": "Nova-Ro Corporation",
-    "minAge": 62,
-    "phone": "(415) 898-4024",
-    "income": "Minimum income is twice the rent; rents run $1,000 to $1,400.",
-    "sourceUrl": "https://novaro.org/",
-    "applyUrl": "https://novaro.temp.hosting.lcs.com/wp-content/uploads/2024/08/Nova-Ro_Application_FORM-FILLABLE_2020.pdf",
-    "note": "Requires a sponsor who can help if daily living becomes difficult."
-  },
-  {
-    "name": "Warner Creek",
-    "county": "Marin",
-    "city": "Novato",
-    "address": "806 Diablo Ave",
-    "developer": "Eden Housing",
-    "minAge": 62,
-    "phone": "(415) 895-5544",
-    "income": "Income limits are between 50% and 60% of area median income.",
-    "sourceUrl": "https://edenhousing.org/properties/warner-creek/",
-    "applyUrl": "https://www.on-site.com/",
-    "note": null
-  },
-  {
-    "name": "Martinelli House",
-    "county": "Marin",
-    "city": "San Rafael",
-    "address": "1327 Lincoln Avenue",
-    "developer": "Mercy Housing",
-    "minAge": 62,
-    "phone": "(415) 457-9273",
-    "income": "Income up to $51,350 a year for one person. Minimum is twice the rent.",
-    "sourceUrl": "https://www.mercyhousing.org/california/martinelli-house/",
-    "applyUrl": "https://www.mercyhousing.org/wp-content/uploads/2018/10/Martinelli-House-Application-3.pdf",
-    "note": null
-  },
-  {
-    "name": "Casa De Redwood",
-    "county": "San Mateo",
-    "city": "Redwood City",
-    "address": "1280 Veterans Blvd",
-    "developer": "Casa De Redwood",
-    "minAge": 62,
-    "phone": "(650) 369-4819",
-    "income": "Subsidized units: up to $41,150 a year for one person. Unsubsidized: up to $109,700.",
-    "sourceUrl": "https://casaderedwood.org/",
-    "applyUrl": null,
-    "note": null
-  },
-  {
-    "name": "Rotary Terrace",
-    "county": "San Mateo",
-    "city": "South San Francisco",
-    "address": "310 Miller Avenue",
-    "developer": "HumanGood",
-    "minAge": 62,
-    "phone": "(650) 763-1333",
-    "income": "Income from $31,872 up to $68,550 a year for one person.",
-    "sourceUrl": "https://www.humangood.org/rotary-terrace",
-    "applyUrl": "https://www.humangood.org/hubfs/Application%20Package%20Rotary%20Terrace%2008%2013%202025.pdf",
-    "note": null
-  },
-  {
-    "name": "Lesley Plaza",
-    "county": "San Mateo",
-    "city": "San Mateo",
-    "address": "120 North San Mateo Drive",
-    "developer": "Lesley Senior Communities",
-    "minAge": 62,
-    "phone": "(650) 342-2051",
-    "income": "Income up to $9,000 a month.",
-    "sourceUrl": "https://www.lesleyseniorcommunities.org/lesley-plaza-information.html",
-    "applyUrl": "https://www.lesleyseniorcommunities.org/uploads/1/2/2/3/122371896/lesley_towers_studio_application.pdf",
-    "note": null
-  },
-  {
-    "name": "Village at the Crossing",
-    "county": "San Mateo",
-    "city": "San Bruno",
-    "address": "1101 National Ave",
-    "developer": "Village at the Crossing",
-    "minAge": 55,
-    "phone": "(650) 410-8915",
-    "income": "Minimum income is 1.5 times rent (one bedroom $2,295); up to $94,020 a year for one person.",
-    "sourceUrl": "https://www.liveatvillageatthecrossingapts.com/apartments/ca/san-bruno/income-restrictions",
-    "applyUrl": "https://www.liveatvillageatthecrossingapts.com/apartments/ca/san-bruno/apply",
-    "note": null
+/** One table row: the text lines and links of each of its five columns. */
+interface Row {
+  county: string;
+  cells: string[][];
+  links: string[][];
+}
+
+interface Word { x: number; y: number; width: number; text: string; }
+
+/** Words to lines, top to bottom. Superscripts ("81st") sit slightly high. */
+function toLines(words: Word[]): string[] {
+  const lines: Word[][] = [];
+  for (const word of [...words].sort((a, b) => b.y - a.y)) {
+    const line = lines.at(-1);
+    if (line && line[0]!.y - word.y < 7) line.push(word);
+    else lines.push([word]);
   }
-];
+  return lines.map((line) => {
+    let end = 0;
+    return line.sort((a, b) => a.x - b.x).map((w) => {
+      const gap = end && w.x - end > 1 ? " " : "";
+      end = w.x + w.width;
+      return gap + w.text;
+    }).join("").replace(/\s+/g, " ").trim();
+  }).filter(Boolean);
+}
 
+async function readRows(data: Uint8Array): Promise<{ rows: Row[]; edition: string }> {
+  const pdf = await getDocumentProxy(data);
+  const { OPS } = await getResolvedPDFJS();
+  const rows: Row[] = [];
+  let edition = "";
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n);
+    const words: Word[] = (await page.getTextContent()).items.flatMap((i: any) =>
+      i.str ? [{ x: i.transform[4], y: i.transform[5], width: i.width, text: i.str }] : []);
+    const text = toLines(words).join("\n");
+    edition ||= text.match(/\b(January|February|March|April|May|June|July|August|September|October|November|December) 20\d\d\b/i)?.[0] ?? "";
+    const county = text.match(/^([A-Z][A-Z ]+?) COUNTY$/m)?.[1]
+      ?.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+
+    // Table borders are drawn as very thin filled boxes.
+    const horizontal = new Set<number>();
+    const vertical = new Set<number>();
+    const ops = await page.getOperatorList();
+    ops.fnArray.forEach((fn: number, i: number) => {
+      const box = fn === OPS.constructPath ? ops.argsArray[i][2] : null;
+      if (!box) return;
+      const [x0, y0, x1, y1] = box;
+      if (y1 - y0 < 1.5 && x1 - x0 > 80 && x0 < 60) horizontal.add(Math.round(y0));
+      if (x1 - x0 < 1.5 && y1 - y0 > 10) vertical.add(Math.round(x0));
+    });
+    const edges = [...vertical].sort((a, b) => a - b);
+    // Pages of general resources after a county's table have no borders.
+    if (!edges.length) continue;
+    if (edges.length !== 6 || !county) throw new Error(`Unrecognized table on page ${n} of the Openhouse list`);
+
+    const links = (await page.getAnnotations()).filter((a: any) => /^https?:/.test(a.url ?? ""));
+    const bands = [...horizontal].sort((a, b) => b - a);
+    for (let k = 0; k + 1 < bands.length; k++) {
+      const inBand = (y: number) => y < bands[k]! && y >= bands[k + 1]!;
+      const column = (x: number, c: number) => x >= edges[c]! && x < edges[c + 1]!;
+      const cells = [0, 1, 2, 3, 4].map((c) => toLines(words.filter((w) => inBand(w.y) && column(w.x, c))));
+      const urls = [0, 1, 2, 3, 4].map((c) =>
+        links.filter((a: any) => inBand(a.rect[1]) && column(a.rect[0] + 1, c)).map((a: any) => a.url as string));
+      if (cells[0]![0] === "PROPERTY") continue;
+      // A new property states its status or minimum income at the top;
+      // anything else is the rest of a row broken across pages.
+      const starts = /^(waitlist|accepting|lottery|closed|open)\b/i.test(cells[4]![0] ?? "")
+        || /^minimum/i.test(cells[2]![0] ?? "");
+      const previous = rows.at(-1);
+      if (starts || !previous) rows.push({ county, cells, links: urls });
+      else {
+        cells.forEach((lines, c) => previous.cells[c]!.push(...lines));
+        urls.forEach((list, c) => previous.links[c]!.push(...list));
+      }
+    }
+  }
+  if (!edition) throw new Error("The Openhouse list does not state its month");
+  return { rows, edition };
+}
+
+const PHONE = /\(?\d{3}\)?[\s-]*\d{3}\s*-\s*\d{4}/;
+
+function identity(lines: string[]) {
+  const text = lines.join("\n");
+  const streetAt = lines.findIndex((l) => /^\d+ /.test(l));
+  const cityAt = lines.findIndex((l) => /\bCA\b/i.test(l) && /,/.test(l));
+  const name = lines.slice(0, streetAt > 0 ? streetAt : 1).join(" ");
+  const parts = cityAt < 0 ? [] : lines[cityAt]!.split(",").map((p) => p.trim());
+  const stateAt = parts.findIndex((p) => /^CA\b/i.test(p));
+  const developer = lines.slice(cityAt + 1).find((l) => !PHONE.test(l) && !/@|^\(|:/.test(l));
+  return {
+    name,
+    address: streetAt < 0 ? null : lines[streetAt]!.replace(/[\s,/&]+$/, ""),
+    city: stateAt > 0 ? parts[stateAt - 1]! : null,
+    developer: cityAt < 0 ? null : developer ?? null,
+    phone: text.match(PHONE)?.[0].replace(/\s*-\s*/, "-") ?? null,
+  };
+}
+
+/** A $45,000 yearly income is $3,750 a month. */
+function incomeNote(eligibility: string, rent: string): string {
+  const minimum = eligibility.match(/Minimum income\b[^:]*:\s*(.*?)\s*(?=Max(imum)? income|\*|$)/i)?.[1] ?? "";
+  const maximum = eligibility.slice(eligibility.search(/Max(imum)? income/i));
+  const limits = [...maximum.matchAll(/1 persons?[^:$]*:\s*(\$[\d,.]+(\/(mo|yr))?)/gi)].map((m) => m[1]!);
+  const bare = maximum.match(/:\s*\$?([\d,.]+\/(mo|yr))/i)?.[1];
+  const single = limits[0] ?? (bare && `$${bare}`);
+  const sentences: string[] = [];
+  if (limits.length > 1 && /unsubsidized/i.test(maximum)) {
+    sentences.push(`Subsidized units: up to ${limits[0]} for one person. Unsubsidized: up to ${limits[1]}.`);
+  } else if (single) {
+    sentences.push(`Maximum income for one person: ${single}.`);
+  } else {
+    sentences.push("The list gives no maximum income.");
+  }
+  const amount = minimum.match(/\$([\d,.]+)\s*(\/\s*(mo|yr))?/i);
+  if (minimum && !/^(n\/a|\$0\b|contact)/i.test(minimum)) sentences.push(`Minimum: ${minimum.replace(/\.$/, "")}.`);
+  if (amount) {
+    const value = Number(amount[1]!.replace(/,/g, ""));
+    if ((amount[3]?.toLowerCase() === "yr" ? value / 12 : value) > 3750) {
+      sentences.push("This is above $45,000 a year, so it may not fit without a voucher.");
+    }
+  }
+  if (/30% (of )?income/i.test(rent)) sentences.push("Rent is 30% of income.");
+  return sentences.join(" ");
+}
+
+function deadlineIn(text: string): string | null {
+  const m = text.match(/(?:closes?(?: on)?|due:?|deadline:?)\s+([A-Z][a-z]+) (\d{1,2})\s?(?:st|nd|rd|th)?\s?,\s?(20\d\d)/i);
+  const month = m ? new Date(`${m[1]} 1, 2000`).getMonth() + 1 : NaN;
+  return m && month ? `${m[3]}-${String(month).padStart(2, "0")}-${m[2]!.padStart(2, "0")}` : null;
+}
+
+export async function parseSeniorList(data: Uint8Array, pdfUrl: string): Promise<Listing[]> {
+  const { rows, edition } = await readRows(data);
+  const title = edition.toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+
+  const dates = rows.flatMap((r) => [...r.cells[4]!.join(" ").matchAll(/As of (\d{1,2})\/(\d{1,2})\/(\d{2,4})/gi)])
+    .map(([, m, d, y]) => `${y!.length === 2 ? `20${y}` : y}-${m!.padStart(2, "0")}-${d!.padStart(2, "0")}`)
+    .sort();
+  const asOf = dates.at(-1);
+  if (!asOf) throw new Error("The Openhouse list has no 'As of' dates");
+  const trustedUntil = new Date(Date.parse(asOf) + TRUSTED_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const stale = pacificDate(new Date()) > trustedUntil;
+
+  const listings = rows.flatMap((row): Listing[] => {
+    const [property, rent, eligibility, , apply] = row.cells.map((c) => c.join(" ")) as [string, string, string, string, string];
+    // Two rows run together would lend one property the other's age rule.
+    if (row.cells[2]!.filter((l) => /^minimum income/i.test(l)).length > 1) {
+      throw new Error(`Could not separate rows near ${property.slice(0, 60)}`);
+    }
+    // The age rule is usually under the unit types, sometimes beside the income.
+    const rule = `${rent} ${eligibility}`;
+    const age = rule.match(/Senior Housing\b\D{0,4}(\d\d)/i)?.[1];
+    if (!age || /family|veteran|disabilit/i.test(rule)) return [];
+    if (HOMELESS.test(row.cells.flat().join(" "))) return [];
+
+    const { phone, ...who } = identity(row.cells[0]!);
+    const status = apply.match(/^(waitlist \w+|accepting applications|lottery \w+|\w+)/i)?.[0] ?? "";
+    const stage: Stage = /closed/i.test(status) ? "waitlist_closed"
+      : !stale && /open|accepting/i.test(status) ? "open" : "ask";
+    const howTo = apply.replace(status, "").replace(/As of [\d/]+/gi, "").replace(/\s+([.,])/g, "$1").replace(/(\d{3})- (\d{4})/g, "$1-$2").replace(/\s+/g, " ").trim();
+    const preference = rent.match(/\*+\s*(Preference[^*]*)/i)?.[1]?.trim();
+    return [{
+      ...who,
+      id: `openhouse-${who.name.replace(/\//g, "and").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      county: row.county,
+      stage,
+      units: null,
+      minAge: Number(age),
+      timing: `Listed as "${status.toLowerCase()}" as of ${asOf}. Call to confirm.`,
+      applicationDeadline: deadlineIn(apply),
+      incomeNote: incomeNote(eligibility, rent),
+      notes: [
+        phone && `Phone ${phone}.`,
+        preference && `${preference.replace(/\.$/, "")}.`,
+        howTo && `How to apply: ${howTo.length > 400 ? `${howTo.slice(0, 400).replace(/\s+\S*$/, "")}…` : howTo}`,
+      ].filter(Boolean).join(" "),
+      sourceName: `Openhouse senior housing list, ${title}`,
+      sourceUrl: row.links[0]![0] ?? pdfUrl,
+      applyUrl: row.links[4]![0] ?? null,
+      trustedUntil,
+    }];
+  });
+  // The list has always had many senior buildings; very few means a new layout.
+  if (listings.length < 5) throw new Error(`Only ${listings.length} senior properties found in the Openhouse list`);
+  return listings;
+}
+
+/** The English list is linked as ...All-County.pdf; translations add a suffix. */
 export async function fetchSeniorList(): Promise<Listing[]> {
-  const stale = pacificDate(new Date()) > TRUSTED_UNTIL;
-  return ROWS.map(({ phone, income, note, ...row }) => ({
-    ...row,
-    id: `openhouse-${row.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
-    stage: stale ? "ask" : "open",
-    units: null,
-    timing: `Listed as open in mid-November 2026 (${AS_OF}). Call to confirm.`,
-    applicationDeadline: null,
-    incomeNote: income,
-    notes: [`Phone ${phone}.`, note].filter(Boolean).join(" "),
-    sourceName: "Openhouse senior housing list, December 2026",
-  }));
+  const page = await (await fetchOk(LIST_PAGE)).text();
+  const href = page.match(/href="([^"]*All-County\.pdf)"/i)?.[1];
+  if (!href) throw new Error("No All County list is linked from the Openhouse housing page");
+  const url = new URL(href, LIST_PAGE).href;
+  return parseSeniorList(new Uint8Array(await (await fetchOk(url)).arrayBuffer()), url);
 }

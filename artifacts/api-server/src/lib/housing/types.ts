@@ -22,6 +22,8 @@ export interface Listing {
   sourceName: string;
   sourceUrl: string;
   applyUrl: string | null;
+  /** Last day a document's "open" status is relied on. Not sent to clients. */
+  trustedUntil?: string;
 }
 
 /** Housing set aside for people who are or were homeless is excluded by request. */

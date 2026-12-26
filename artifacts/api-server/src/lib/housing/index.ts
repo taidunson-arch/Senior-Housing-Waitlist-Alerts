@@ -3,7 +3,7 @@ import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { logger } from "../logger";
 import { fetchBloom, fetchSanFrancisco } from "./portals";
 import { fetchStateFinancing } from "./state-financing";
-import { fetchSeniorList } from "./senior-list";
+import { fetchSeniorList, LIST_PAGE } from "./senior-list";
 import { fetchHud, HUD_PAGE } from "./hud";
 import type { Listing } from "./types";
 
@@ -13,8 +13,6 @@ interface Source {
   url: string;
   coverage: string;
   load?: () => Promise<Listing[]>;
-  /** A transcribed document: loaded into the list, but not checked online. */
-  snapshot?: boolean;
 }
 
 export const SOURCES: Source[] = [
@@ -22,7 +20,7 @@ export const SOURCES: Source[] = [
   { id: "sanjose", name: "San José Housing Portal", url: "https://housing.sanjoseca.gov/listings", coverage: "Open listings in San José and nearby", load: () => fetchBloom("https://housing.sanjoseca.gov", "San José Housing Portal") },
   { id: "sf", name: "San Francisco DAHLIA portal", url: "https://housing.sfgov.org/listings/for-rent", coverage: "City-program rentals in San Francisco", load: fetchSanFrancisco },
   { id: "state", name: "California tax credit application lists", url: "https://www.treasurer.ca.gov/ctcac/applications", coverage: "Early notice of new senior buildings in all eleven counties", load: fetchStateFinancing },
-  { id: "openhouse", name: "Openhouse senior housing list, December 2026", url: "https://www.openhousesf.org/s/Dec-2026-All-County.pdf", coverage: "Alameda, Contra Costa, Marin and San Mateo senior properties, copied from the December edition", load: fetchSeniorList, snapshot: true },
+  { id: "openhouse", name: "Openhouse senior housing list", url: LIST_PAGE, coverage: "Senior-only properties from the latest monthly All County list", load: fetchSeniorList },
   { id: "hud", name: "HUD senior property map", url: HUD_PAGE, coverage: "Existing HUD-assisted buildings for older adults in all eleven counties", load: fetchHud },
   { id: "shra", name: "Sacramento Housing and Redevelopment Agency", url: "https://www.shra.org", coverage: "Sacramento City and County waitlists" },
   { id: "yolo", name: "Yolo County Housing", url: "https://www.ych.ca.gov", coverage: "Yolo County waitlists" },
@@ -51,7 +49,9 @@ async function save(sourceId: string, listings: Listing[]) {
     eq(opportunitiesTable.sourceId, sourceId),
     ids.length ? notInArray(opportunitiesTable.id, ids) : undefined,
   );
-  if (sourceId === "state" || sourceId === "hud") {
+  // Leaving the monthly list or HUD's directory does not say why: a property may
+  // no longer qualify as senior-only, so it is removed rather than shown as closed.
+  if (sourceId === "state" || sourceId === "hud" || sourceId === "openhouse") {
     await db.delete(opportunitiesTable).where(gone);
   } else {
     // A listing that leaves a portal is no longer taking applications there.

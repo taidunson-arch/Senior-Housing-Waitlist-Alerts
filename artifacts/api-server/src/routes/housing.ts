@@ -25,18 +25,18 @@ function propertyKeys(data: Record<string, unknown>): string[] {
 async function listings() {
   const rows = await db.select().from(opportunitiesTable);
   const today = pacificDate(new Date());
-  // One entry per property: live portals first, then the copied list, then HUD's directory.
+  // One entry per property: live portals first, then the monthly list, then HUD's directory.
   const rank = (sourceId: string) => (sourceId === "hud" ? 2 : sourceId === "openhouse" ? 1 : 0);
   const seen = new Map<string, number>();
   for (const r of rows) {
     for (const key of propertyKeys(r.data)) seen.set(key, Math.min(seen.get(key) ?? 2, rank(r.sourceId)));
   }
   return rows.filter((r) => propertyKeys(r.data).every((key) => seen.get(key)! >= rank(r.sourceId))).map((r) => {
-    const data = r.data as unknown as Omit<Listing, "id">;
-    // A deadline can pass between source checks.
-    const stage = data.stage === "open" && data.applicationDeadline && data.applicationDeadline < today
-      ? "waitlist_closed" as const
-      : data.stage;
+    const { trustedUntil, ...data } = r.data as unknown as Omit<Listing, "id">;
+    // A date can pass between source checks, or while a source is failing.
+    let stage = data.stage;
+    if (stage === "open" && data.applicationDeadline && data.applicationDeadline < today) stage = "waitlist_closed";
+    else if (stage === "open" && trustedUntil && trustedUntil < today) stage = "ask";
     return { ...data, stage, id: r.id, firstSeenAt: r.firstSeenAt, updatedAt: r.updatedAt };
   });
 }
@@ -56,7 +56,7 @@ router.get("/opportunities", async (_req, res) => {
 router.get("/summary", async (_req, res) => {
   const all = await listings();
   const checks = await db.select().from(sourceStatusTable);
-  const last = checks.filter((c) => c.status === "ok" && c.id !== "openhouse").map((c) => c.lastCheckedAt.getTime());
+  const last = checks.filter((c) => c.status === "ok").map((c) => c.lastCheckedAt.getTime());
   const count = (...stages: string[]) => all.filter((o) => stages.includes(o.stage)).length;
   const summary = {
     total: all.length,
@@ -76,11 +76,11 @@ router.get("/summary", async (_req, res) => {
 
 router.get("/sources", async (_req, res) => {
   const checks = new Map((await db.select().from(sourceStatusTable)).map((c) => [c.id, c]));
-  const sources = SOURCES.map(({ load, snapshot, ...s }) => ({
+  const sources = SOURCES.map(({ load, ...s }) => ({
     ...s,
-    automatic: Boolean(load) && !snapshot,
+    automatic: Boolean(load),
     lastCheckedAt: checks.get(s.id)?.lastCheckedAt.toISOString() ?? null,
-    status: load && !snapshot ? checks.get(s.id)?.status ?? "never" : "manual",
+    status: load ? checks.get(s.id)?.status ?? "never" : "manual",
   }));
   ListSourcesResponse.parse(sources);
   res.json(sources);

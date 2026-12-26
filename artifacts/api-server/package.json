@@ -18,7 +18,8 @@
     "express": "^5.3.0",
     "pino": "^9.14.0",
     "pino-http": "^10.5.0",
-    "read-excel-file": "^9.3.32"
+    "read-excel-file": "^9.3.32",
+    "unpdf": "^3.1.0"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",
