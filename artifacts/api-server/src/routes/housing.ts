@@ -11,11 +11,25 @@ import { COUNTIES, pacificDate, type Listing } from "../lib/housing/types";
 
 const router: IRouter = Router();
 
+/**
+ * Second addresses confirmed to be the same building, checked against the
+ * operator's site. Add one only after confirming it: nearby names can be
+ * separate buildings (Lesley Plaza and Lesley Towers, for example).
+ */
+const SAME_BUILDING: Record<string, string> = {
+  // Allen Temple Gardens is "Arms III"; East 14th Street is now International Blvd.
+  "Alameda|10121|14th": "Alameda|10121|international",
+  // Arms II is the second address of the combined "Arms I / II" listing.
+  "Alameda|1388|81st": "Alameda|8135|international",
+};
+
 /** Name and street address, loosely matched, within a county. */
 function propertyKeys(data: Record<string, unknown>): string[] {
-  const simple = (v: unknown) => String(v ?? "").toLowerCase()
+  // "Arms I / II" must not collapse into "Arms III", a different building.
+  const simple = (v: unknown) => String(v ?? "").toLowerCase().replace(/\s*[/&]\s*/g, " and ")
     .replace(/\b(senior|seniors|apartments?|apts?|homes|housing)\b/g, "").replace(/[^a-z0-9]+/g, "");
   const street = /^(\d+)\s+(?:(?:north|south|east|west|n|s|e|w)\.?\s+)?([a-z0-9]+)/i.exec(String(data.address ?? ""));
+  const place = street && `${data.county}|${street[1]}|${street[2]!.toLowerCase()}`;
   const name = simple(data.name);
   const city = simple(data.city);
   // "Elk Grove Old Town" in one source is "Old Town" in Elk Grove in another.
@@ -23,7 +37,8 @@ function propertyKeys(data: Record<string, unknown>): string[] {
   return [
     `${data.county}|${name}`,
     ...(local ? [`${data.county}|${local}`] : []),
-    ...(street ? [`${data.county}|${street[1]}|${street[2]!.toLowerCase()}`] : []),
+    ...(place ? [place] : []),
+    ...(place && SAME_BUILDING[place] ? [SAME_BUILDING[place]] : []),
   ];
 }
 
