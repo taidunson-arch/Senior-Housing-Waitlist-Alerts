@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Senior Housing Early Alerts"
+description = "A webpage for a family to get early notice of upcoming senior-only affordable housing in the nine Bay Area counties plus Sacramento and Yolo, tracked from public records, with alerts when waitlists or lotteries open."
+version = "1.0.0"
+id = "artifacts/senior-housing-alerts"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 20458
+
+[services.development]
+run = "pnpm --filter @workspace/senior-housing-alerts run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/senior-housing-alerts", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/senior-housing-alerts/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "20458"
+BASE_PATH = "/"

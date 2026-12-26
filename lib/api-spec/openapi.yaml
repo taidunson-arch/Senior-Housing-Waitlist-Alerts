@@ -1,0 +1,139 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /opportunities:
+    get:
+      operationId: listOpportunities
+      tags: [housing]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                { type: array, items: { $ref: "#/components/schemas/Opportunity" } }
+  /summary:
+    get:
+      operationId: getSummary
+      tags: [housing]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                { $ref: "#/components/schemas/Summary" }
+  /sources:
+    get:
+      operationId: listSources
+      tags: [housing]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                { type: array, items: { $ref: "#/components/schemas/Source" } }
+  /refresh:
+    post:
+      operationId: refreshSources
+      tags: [housing]
+      summary: Check the public sources now (server skips if checked very recently)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RefreshResult" }
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+
+    Opportunity:
+      type: object
+      required: [id, name, county, city, stage, address, developer, units, minAge, timing, applicationDeadline, incomeNote, notes, sourceName, sourceUrl, applyUrl, firstSeenAt, updatedAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        county: { type: string }
+        city: { type: ["string", "null"] }
+        address: { type: ["string", "null"] }
+        developer: { type: ["string", "null"] }
+        stage: { type: string, enum: [planned, funded, opening_soon, open, ask, waitlist_closed], description: "planned=proposed or approved; funded=financing awarded or under construction; opening_soon=application date announced; open=applications or waitlist accepting now" }
+        units: { type: ["integer", "null"] }
+        minAge: { type: ["integer", "null"] }
+        timing: { type: ["string", "null"], description: Plain-language expected timing }
+        applicationDeadline: { type: ["string", "null"], format: date }
+        incomeNote: { type: ["string", "null"] }
+        notes: { type: ["string", "null"] }
+        sourceName: { type: string }
+        sourceUrl: { type: string }
+        applyUrl: { type: ["string", "null"] }
+        firstSeenAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CountyCount:
+      type: object
+      required: [county, total, open]
+      properties:
+        county: { type: string }
+        total: { type: integer }
+        open: { type: integer }
+    Summary:
+      type: object
+      required: [total, open, openingSoon, early, lastCheckedAt, counties]
+      properties:
+        total: { type: integer }
+        open: { type: integer }
+        openingSoon: { type: integer }
+        early: { type: integer, description: planned plus funded }
+        lastCheckedAt: { type: ["string", "null"], format: date-time }
+        counties: { type: array, items: { $ref: "#/components/schemas/CountyCount" } }
+    Source:
+      type: object
+      required: [id, name, url, coverage, automatic, lastCheckedAt, status]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        url: { type: string }
+        coverage: { type: string }
+        automatic: { type: boolean, description: true if the app checks it itself; false if the family should check it by hand }
+        lastCheckedAt: { type: ["string", "null"], format: date-time }
+        status: { type: string, enum: [ok, failed, manual, never] }
+    RefreshResult:
+      type: object
+      required: [checked, added, changed, skipped, failedSources]
+      properties:
+        checked: { type: boolean }
+        added: { type: integer }
+        changed: { type: integer }
+        skipped: { type: boolean }
+        failedSources: { type: array, items: { type: string } }
