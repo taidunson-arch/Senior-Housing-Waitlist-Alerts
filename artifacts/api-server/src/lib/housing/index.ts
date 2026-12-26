@@ -26,6 +26,7 @@ export const SOURCES: Source[] = [
   { id: "hud", name: "HUD senior property map", url: HUD_PAGE, coverage: "Existing HUD-assisted buildings for older adults in all eleven counties", load: fetchHud },
   { id: "shra", name: "Sacramento Housing and Redevelopment Agency", url: "https://www.shra.org", coverage: "Sacramento City and County waitlists" },
   { id: "yolo", name: "Yolo County Housing", url: "https://www.ych.ca.gov", coverage: "Yolo County waitlists" },
+  { id: "onedegree", name: "1degree resource directory", url: "https://www.1degree.org/search?page=1&lat=37.775354&lng=-122.419101&state=California&tags=Senior%20housing", coverage: "Senior housing help and organizations near San Francisco. Its terms do not allow automatic reading without written permission" },
   { id: "sfseniors", name: "San Francisco senior housing list", url: "https://www.sf.gov/sites/default/files/2022-12/OpenHouseListings.pdf", coverage: "Monthly list for seniors in San Francisco" },
 ];
 
