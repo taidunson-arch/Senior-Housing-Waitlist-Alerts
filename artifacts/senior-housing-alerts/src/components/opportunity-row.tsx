@@ -22,12 +22,14 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 export function OpportunityRow({
   item,
   isNew,
+  isChanged,
   follow,
   expanded,
   onToggle,
 }: {
   item: Opportunity;
   isNew: boolean;
+  isChanged: boolean;
   follow: Follow | undefined;
   expanded: boolean;
   onToggle: () => void;
@@ -50,6 +52,14 @@ export function OpportunityRow({
         <div className="flex items-start gap-4">
           <StageHouse stage={item.stage} className="size-12 md:hidden" />
           <div className="min-w-0">
+            {isChanged && (
+              <span
+                className="mb-2 inline-block rounded bg-[hsl(var(--lamp))] px-2.5 py-0.5 font-bold"
+                data-testid={`status-changed-${item.id}`}
+              >
+                Changed since your last visit: now {stageLabel(item.stage)}
+              </span>
+            )}
             {isNew && (
               <span
                 className="mb-2 inline-block rounded bg-[hsl(var(--lamp))] px-2.5 py-0.5 font-bold"

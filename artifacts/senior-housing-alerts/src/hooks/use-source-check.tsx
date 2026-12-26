@@ -48,11 +48,35 @@ export function SourceCheckProvider({ children }: { children: ReactNode }) {
   const mutateRef = useRef(mutate);
   mutateRef.current = mutate;
 
-  // Once per page load. The timer keeps StrictMode's double mount to one call.
+  // On page load, and on coming back to a tab left open for an hour or more.
+  // The timer keeps StrictMode's double mount to one call.
   useEffect(() => {
-    const timer = window.setTimeout(() => mutateRef.current(), 0);
-    return () => window.clearTimeout(timer);
+    let checkedAt = 0;
+    const check = () => {
+      checkedAt = Date.now();
+      mutateRef.current();
+    };
+    const onReturn = () => {
+      if (document.visibilityState === 'visible' && Date.now() - checkedAt > 60 * 60 * 1000) check();
+    };
+    const timer = window.setTimeout(check, 0);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
   }, []);
+
+  // Each source is saved as it finishes, so show results while the rest are still being read.
+  useEffect(() => {
+    if (!isPending) return;
+    const timer = window.setInterval(() => {
+      for (const queryKey of [getListOpportunitiesQueryKey(), getGetSummaryQueryKey()]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [isPending, queryClient]);
 
   const value = useMemo<SourceCheck>(() => {
     const names = new Set<string>();

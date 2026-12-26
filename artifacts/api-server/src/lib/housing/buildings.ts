@@ -1,6 +1,6 @@
 import type { Listing, Stage } from "./types";
 
-export type Entry = Listing & { sourceId: string; firstSeenAt: Date; updatedAt: Date };
+export type Entry = Listing & { sourceId: string; firstSeenAt: Date; updatedAt: Date; stageChangedAt: Date | null };
 
 export interface BuildingOption {
   id: string;
@@ -76,6 +76,8 @@ export function combineOptions(entries: Entry[], listRent: (entry: Entry) => str
       // A newly added option marks the whole card as new.
       firstSeenAt: new Date(Math.max(...members.map((m) => m.firstSeenAt.getTime()))),
       updatedAt: new Date(Math.max(...members.map((m) => m.updatedAt.getTime()))),
+      stageChangedAt: members.reduce<Date | null>(
+        (latest, m) => (m.stageChangedAt && (!latest || m.stageChangedAt > latest) ? m.stageChangedAt : latest), null),
       options,
     };
   });

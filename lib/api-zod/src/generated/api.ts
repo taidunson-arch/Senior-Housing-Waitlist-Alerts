@@ -37,6 +37,7 @@ export const ListOpportunitiesResponseItem = zod.object({
   "applyUrl": zod.string().nullable(),
   "firstSeenAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date(),
+  "stageChangedAt": zod.coerce.date().nullish().describe('When the stage last changed'),
   "options": zod.array(zod.object({
   "id": zod.string(),
   "label": zod.string(),

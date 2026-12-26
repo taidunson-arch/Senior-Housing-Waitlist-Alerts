@@ -11,6 +11,8 @@ if (!process.env.DATABASE_URL) {
 }
 
 export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+// An idle connection closed by the database must not stop the server.
+pool.on("error", (err) => console.error("Database connection lost", err.message));
 export const db = drizzle(pool, { schema });
 
 export * from "./schema";

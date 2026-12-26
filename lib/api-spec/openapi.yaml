@@ -101,6 +101,7 @@ components:
         applyUrl: { type: ["string", "null"] }
         firstSeenAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        stageChangedAt: { type: ["string", "null"], format: date-time, description: When the stage last changed }
         options:
           type: array
           description: Present when one building has several unit options

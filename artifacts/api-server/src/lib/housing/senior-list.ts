@@ -1,5 +1,6 @@
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
-import { fetchOk, HOMELESS, pacificDate, type Listing, type Stage } from "./types";
+import { fetchOk } from "./fetch";
+import { HOMELESS, pacificDate, type Listing, type Stage } from "./types";
 
 /**
  * Reads the current Openhouse monthly lists: "All County" (one ruled table per
@@ -54,7 +55,7 @@ function toLines(words: Word[]): string[] {
 }
 
 async function readRows(data: Uint8Array, list: List): Promise<{ rows: Row[]; edition: string }> {
-  const pdf = await getDocumentProxy(data);
+  const pdf = await getDocumentProxy(data, { verbosity: 0 });
   const { OPS } = await getResolvedPDFJS();
   const rows: Row[] = [];
   let edition = "";
@@ -205,7 +206,11 @@ function deadlineIn(text: string): string | null {
   return m && month ? `${m[3]}-${String(month).padStart(2, "0")}-${m[2]!.padStart(2, "0")}` : null;
 }
 
-export async function parseSeniorList(data: Uint8Array, pdfUrl: string, list: List = "All County"): Promise<Listing[]> {
+export async function parseSeniorList(
+  data: Uint8Array, pdfUrl: string, list: List = "All County", rejected: Set<string> = new Set(),
+): Promise<Listing[]> {
+  const idFor = (name: string) =>
+    `openhouse-${list === "SF" ? "sf-" : ""}${name.replace(/\//g, "and").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   const { rows, edition } = await readRows(data, list);
   const title = edition.toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 
@@ -227,8 +232,10 @@ export async function parseSeniorList(data: Uint8Array, pdfUrl: string, list: Li
     // The age rule is usually under the unit types, sometimes beside the income.
     const rule = `${rent} ${eligibility}`;
     const age = rule.match(/Senior (?:Housing|Building)\b\D{0,4}(\d\d)/i)?.[1];
-    if (!age || /family|veteran|disabilit/i.test(rule)) return [];
-    if (HOMELESS.test(row.cells.flat().join(" "))) return [];
+    if (!age || /family|veteran|disabilit/i.test(rule) || HOMELESS.test(row.cells.flat().join(" "))) {
+      rejected.add(idFor(identity(row.cells[0]!).name));
+      return [];
+    }
 
     const { phone, ...who } = identity(row.cells[0]!);
     // A kept property without its own address is likely a fragment of a row.
@@ -246,7 +253,7 @@ export async function parseSeniorList(data: Uint8Array, pdfUrl: string, list: Li
     const preference = rent.match(/\*+\s*(Preference[^*]*)/i)?.[1]?.trim();
     return [{
       ...who,
-      id: `openhouse-${list === "SF" ? "sf-" : ""}${who.name.replace(/\//g, "and").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      id: idFor(who.name),
       county,
       stage,
       units: null,
@@ -276,11 +283,11 @@ export async function parseSeniorList(data: Uint8Array, pdfUrl: string, list: Li
 }
 
 /** English lists are linked as ...All-County.pdf and ...SF.pdf; translations add a suffix. */
-export async function fetchSeniorList(list: List = "All County"): Promise<Listing[]> {
+export async function fetchSeniorList(list: List = "All County", rejected: Set<string> = new Set()): Promise<Listing[]> {
   const page = await (await fetchOk(LIST_PAGE)).text();
   const file = list === "SF" ? "SF" : "All-County";
   const href = page.match(new RegExp(`href="([^"]*-${file}\\.pdf)"`, "i"))?.[1];
   if (!href) throw new Error(`No ${list} list is linked from the Openhouse housing page`);
   const url = new URL(href, LIST_PAGE).href;
-  return parseSeniorList(new Uint8Array(await (await fetchOk(url)).arrayBuffer()), url, list);
+  return parseSeniorList(new Uint8Array(await (await fetchOk(url)).arrayBuffer()), url, list, rejected);
 }

@@ -13,7 +13,7 @@ import { LoadingRows, LoadProblem } from '@/components/load-problem';
 import { OpportunityRow } from '@/components/opportunity-row';
 import { followOf, idsOf, unfollow, useFollows } from '@/lib/follows';
 import { countOf, formatWhen, stageLabel, type Stage } from '@/lib/housing';
-import { isNewSince, markAllSeen, usePreviousVisit } from '@/lib/visit';
+import { hasChangedSince, isNewSince, markAllSeen, usePreviousVisit } from '@/lib/visit';
 
 const GROUPS: { id: string; title: string; intro: string; stages: Stage[] }[] = [
   {
@@ -62,7 +62,12 @@ export default function Home() {
   const [jumpTo, setJumpTo] = useState<string | null>(null);
 
   const newItems = useMemo(
-    () => (items ?? []).filter((i) => isNewSince(i.firstSeenAt, previousVisit)),
+    () =>
+      (items ?? []).filter(
+        (i) =>
+          isNewSince(i.firstSeenAt, previousVisit) ||
+          hasChangedSince(i, previousVisit),
+      ),
     [items, previousVisit],
   );
 
@@ -118,8 +123,8 @@ export default function Home() {
   } else if (items && previousVisit) {
     headline =
       newItems.length > 0
-        ? `${newItems.length} new since you last looked`
-        : 'Nothing new since you last looked';
+        ? `${newItems.length} new or changed since you last looked`
+        : 'Nothing new or changed since you last looked';
     message = `You last looked ${formatWhen(previousVisit)}.`;
   }
 
@@ -158,7 +163,7 @@ export default function Home() {
         <section className="bg-accent py-10" aria-labelledby="new-heading">
           <div className="shell">
             <h2 id="new-heading" className="text-3xl">
-              Here is what appeared
+              Here is what’s new or changed
             </h2>
             <ul className="mb-6 mt-5">
               {newItems.slice(0, 8).map((item) => (
@@ -189,7 +194,7 @@ export default function Home() {
             </ul>
             {newItems.length > 8 && (
               <p className="mb-5 text-lg">
-                And {newItems.length - 8} more, marked as new in the lists below.
+                And {newItems.length - 8} more, marked in the lists below.
               </p>
             )}
             <button
@@ -314,6 +319,7 @@ export default function Home() {
                       key={item.id}
                       item={item}
                       isNew={isNewSince(item.firstSeenAt, previousVisit)}
+                      isChanged={hasChangedSince(item, previousVisit)}
                       follow={followOf(item, follows)}
                       expanded={Boolean(expanded[item.id])}
                       onToggle={() =>

@@ -47,6 +47,18 @@ export function markAllSeen() {
   store.set({ previous: now, lastVisit: now });
 }
 
+/** True when a listing already seen has moved to another stage since then. */
+export function hasChangedSince(
+  item: { firstSeenAt: string; stageChangedAt?: string | null },
+  previous: string | null,
+) {
+  return (
+    !isNewSince(item.firstSeenAt, previous) &&
+    !!item.stageChangedAt &&
+    isNewSince(item.stageChangedAt, previous)
+  );
+}
+
 export function isNewSince(firstSeenAt: string, previous: string | null) {
   return previous !== null && Date.parse(firstSeenAt) > Date.parse(previous);
 }

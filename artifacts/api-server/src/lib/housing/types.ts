@@ -34,23 +34,6 @@ export const HOMELESS = /homeless|homekey|permanent(ly)? supportive|supportive h
 export const isCounty = (c: unknown): c is string =>
   typeof c === "string" && (COUNTIES as readonly string[]).includes(c);
 
-export async function fetchOk(url: string): Promise<Response> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const res = await fetch(url, {
-        headers: { "User-Agent": "Mozilla/5.0 (family senior housing alerts)" },
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (!res.ok) throw new Error(`${res.status} from ${url}`);
-      return res;
-    } catch (err) {
-      lastError = err;
-    }
-  }
-  throw lastError;
-}
-
 /** Calendar date in California for a timestamp. */
 export const pacificDate = (value: string | Date): string =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date(value));

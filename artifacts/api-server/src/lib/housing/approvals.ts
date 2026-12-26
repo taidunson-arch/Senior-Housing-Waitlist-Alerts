@@ -1,5 +1,6 @@
 import { fetchHomelessFilings } from "./state-financing";
-import { fetchOk, HOMELESS, pacificDate, type Listing } from "./types";
+import { fetchOk } from "./fetch";
+import { HOMELESS, pacificDate, type Listing } from "./types";
 
 /**
  * Every city and county reports its housing applications (Table A) and its
@@ -83,6 +84,7 @@ const latest = (rows: Row[], key: string) => rows.map((r) => date(r, key)).filte
 export function buildListings(
   named: Row[], parcels: Row[], thisYear: number,
   homeless: { name: string; county: string; city: string | null }[],
+  rejected: Set<string> = new Set(),
 ): Listing[] {
   // Filings often put the city in the name ("Elk Grove ..."); city records may not.
   const flagged = new Set(homeless.flatMap(({ name, county, city }) => {
@@ -90,30 +92,33 @@ export function buildListings(
     return [name, local].filter(Boolean).flatMap((n) => keys({ CNTY_NAME: county, PROJECT_NAME: n }));
   }));
   const parcel = (r: Row) => `${place(r)}|${text(r, "APN")}`;
+  // The first report's name stays the same as later reports are added.
+  const idFor = (own: Row[]) =>
+    `approvals-${keys([...own].sort((a, b) => Number(a.YEAR) - Number(b.YEAR))[0]!)[0]!.replace(/[^a-z0-9]+/g, "-")}`;
   return group(named.filter((r) => SENIOR.test(nameField(r)))).flatMap((own): Listing[] => {
+    const reject = (): Listing[] => { rejected.add(idFor(own)); return []; };
     const ids = new Set(own.filter((r) => /\d/.test(text(r, "APN"))).map(parcel));
     const all = [...own, ...parcels.filter((r) => r.UNIT_CAT === "5+" && ids.has(parcel(r)))];
 
     const words = all.map((r) => ["PROJECT_NAME", "NOTES", "FIN_ASSIST_NAME", "NO_FA_DR"].map((k) => text(r, k)).join(" ")).join(" ");
-    if (HOMELESS.test(words) || HOMELESS_FUNDS.test(words)) return [];
-    if (own.some((r) => keys(r).some((k) => flagged.has(k)))) return [];
-    if (OTHER_HOUSING.test(own.map((r) => `${nameField(r)} ${text(r, "NOTES")}`).join(" "))) return [];
+    if (HOMELESS.test(words) || HOMELESS_FUNDS.test(words)) return reject();
+    if (own.some((r) => keys(r).some((k) => flagged.has(k)))) return reject();
+    if (OTHER_HOUSING.test(own.map((r) => `${nameField(r)} ${text(r, "NOTES")}`).join(" "))) return reject();
     // Completed buildings are no longer early notice.
-    if (all.some((r) => date(r, "CO_ISSUE_DT1"))) return [];
+    if (all.some((r) => date(r, "CO_ISSUE_DT1"))) return reject();
     // Market-rate senior projects are not affordable housing.
     const affordable = Math.max(...own.map((r) => Math.max(lowerUnits(r, ""), lowerUnits(r, "BP_"))));
-    if (!affordable) return [];
+    if (!affordable) return reject();
 
     const newest = [...own].sort((a, b) => Number(b.YEAR) - Number(a.YEAR));
     const year = Math.max(...all.map((r) => Number(r.YEAR)));
-    if (year < thisYear - MAX_QUIET_YEARS) return [];
+    if (year < thisYear - MAX_QUIET_YEARS) return reject();
     const permit = latest(all, "BP_ISSUE_DT1");
     const approval = latest(all, "ENT_APPROVE_DT1");
     const status = newest.map((r) => text(r, "APPLICATION_STATUS")).find(Boolean) ?? "";
-    if (!permit && !approval && /disapproved|denied|withdrawn/i.test(status)) return [];
+    if (!permit && !approval && /disapproved|denied|withdrawn/i.test(status)) return reject();
 
     const row = newest[0]!;
-    const first = [...own].sort((a, b) => Number(a.YEAR) - Number(b.YEAR))[0]!;
     const jurisdiction = titleCase(text(row, "JURIS_NAME"));
     const address = newest.filter(street).map((r) => titleCase(text(r, "STREET_ADDRESS").split(/[,\n]/)[0]!.trim()))[0] ?? null;
     const units = Math.max(...own.map((r) => Math.max(
@@ -125,8 +130,7 @@ export function buildListings(
         ? `${approval ? `Approved ${approval}` : `Reported approved in ${year}`}. No building permit appears in the records, so it could be delayed or never built.`
         : `Application reported in ${year}. The records show no approval or building permit yet.`;
     return [{
-      // The first report's name stays the same as later reports are added.
-      id: `approvals-${keys(first)[0]!.replace(/[^a-z0-9]+/g, "-")}`,
+      id: idFor(own),
       name: cleanName(row),
       county: text(row, "CNTY_NAME"),
       city: /county/i.test(jurisdiction) ? null : jurisdiction,
@@ -158,7 +162,7 @@ async function query(sql: string): Promise<Row[]> {
 
 const quoted = (values: string[]) => values.map((v) => `'${v.replace(/'/g, "''")}'`).join(",");
 
-export async function fetchApprovals(): Promise<Listing[]> {
+export async function fetchApprovals(rejected: Set<string> = new Set()): Promise<Listing[]> {
   const counties = `upper("CNTY_NAME") IN (${quoted(APPROVAL_COUNTIES.map((c) => c.toUpperCase()))})`;
   const senior = `concat_ws(' ', "PROJECT_NAME", "STREET_ADDRESS") ~* '(senior|elderly|older adult)'`;
   const named = (await Promise.all([APPLICATIONS, ACTIVITY].map(async (table) => {
@@ -172,5 +176,5 @@ export async function fetchApprovals(): Promise<Listing[]> {
     : [];
   const thisYear = Number(pacificDate(new Date()).slice(0, 4));
   const homeless = await fetchHomelessFilings(thisYear - MAX_QUIET_YEARS);
-  return buildListings(named, parcels, thisYear, homeless);
+  return buildListings(named, parcels, thisYear, homeless, rejected);
 }

@@ -4,7 +4,7 @@ Gives a family early notice of senior-only affordable housing in the nine Bay Ar
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
+- `pnpm --filter @workspace/api-server run dev` — run the API server (needs PORT set; the workflow provides it)
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
@@ -30,7 +30,7 @@ _Populate as you build — non-obvious choices a reader couldn't infer from the 
 
 ## Product
 
-Collectors live in `artifacts/api-server/src/lib/housing/`. Sources are checked when someone visits (at most hourly); there is no background job. City and county approvals come from the state's Annual Progress Report data (`approvals.ts`, Sacramento and Yolo only). Those records have no age or homeless field, so only projects with "senior"-type names and lower-income units are kept, and state tax credit filings are used to drop homeless set-asides. The Openhouse monthly PDFs (All County and San Francisco) are found through its housing page and parsed by table borders; if the layout changes, the check fails and the last good listings stay (open ones turn to "Call to ask" about two months after the list date).
+Collectors live in `artifacts/api-server/src/lib/housing/`. Sources are checked when someone visits (portals hourly, others every 6 to 24 hours); there is no background job. A listing must be missing from two checks before it is removed or closed, except one a reader rejects on purpose, which goes at once. City and county approvals come from the state's Annual Progress Report data (`approvals.ts`, Sacramento and Yolo only). Those records have no age or homeless field, so only projects with "senior"-type names and lower-income units are kept, and state tax credit filings are used to drop homeless set-asides. The Openhouse monthly PDFs (All County and San Francisco) are found through its housing page and parsed by table borders; if the layout changes, the check fails and the last good listings stay (open ones turn to "Call to ask" about two months after the list date).
 
 ## User preferences
 
@@ -39,7 +39,9 @@ Collectors live in `artifacts/api-server/src/lib/housing/`. Sources are checked 
 
 ## Gotchas
 
-- Run `pnpm --filter @workspace/api-server run test` after changing the Openhouse reader. If a new monthly edition fails its layout checks, compare it with the saved samples in `artifacts/api-server/test-fixtures/` before loosening a check.
+- Raise `CHECK_VERSION` in `lib/housing/index.ts` when a reader's rules change, or published listings keep the old result until the source is next due.
+- `xlsx` is installed from `artifacts/api-server/vendor/`: the npm registry copy is outdated, and a URL dependency has no lockfile integrity, which breaks later installs.
+- Run `pnpm --filter @workspace/api-server run test` after changing a reader, the duplicate matching or the save rules. If a new monthly edition fails its layout checks, compare it with the saved samples in `artifacts/api-server/test-fixtures/` before loosening a check.
 
 ## Pointers
 

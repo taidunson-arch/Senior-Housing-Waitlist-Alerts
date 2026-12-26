@@ -1,4 +1,5 @@
-import { fetchOk, HOMELESS, isCounty, pacificDate, type Listing, type Stage } from "./types";
+import { fetchOk } from "./fetch";
+import { HOMELESS, isCounty, pacificDate, type Listing, type Stage } from "./types";
 
 const INCOME_CHECK = "Confirm current income limits with the property.";
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
@@ -18,7 +19,7 @@ function incomeNote(minimums: number[]): string {
   return `Lowest minimum monthly income listed: ${money(low)}.${warning} ${INCOME_CHECK}`;
 }
 
-export async function fetchSanFrancisco(): Promise<Listing[]> {
+export async function fetchSanFrancisco(rejected: Set<string> = new Set()): Promise<Listing[]> {
   const res = await fetchOk("https://housing.sfgov.org/api/v1/listings.json?type=rental");
   const body = (await res.json()) as { listings: any[] };
   if (!body.listings?.length) throw new Error("San Francisco returned no listings");
@@ -26,7 +27,11 @@ export async function fetchSanFrancisco(): Promise<Listing[]> {
     const senior =
       l.Reserved_community_type === "Senior" ||
       l.reservedDescriptor?.some((d: any) => d.name === "Senior");
-    if (!senior || HOMELESS.test(`${l.Name} ${l.Building_Name}`)) return [];
+    // Every field is searched: a set-aside may only appear in the program rules.
+    if (!senior || HOMELESS.test(JSON.stringify(l))) {
+      rejected.add(`sf-${l.Id}`);
+      return [];
+    }
     const deadline = l.Application_Due_Date ? pacificDate(l.Application_Due_Date) : null;
     const units = [...(l.unitSummaries?.general ?? []), ...(l.unitSummaries?.reserved ?? [])];
     const minimums = units.map((u: any) => u.minRentalMinIncome).filter((n: any) => n > 0);
@@ -59,7 +64,7 @@ const CITY_COUNTY: Record<string, string> = {
   "san francisco": "San Francisco",
 };
 
-export async function fetchBloom(base: string, sourceName: string): Promise<Listing[]> {
+export async function fetchBloom(base: string, sourceName: string, rejected: Set<string> = new Set()): Promise<Listing[]> {
   const query = new URLSearchParams({
     limit: "all",
     "filter[0][$comparison]": "=",
@@ -71,8 +76,11 @@ export async function fetchBloom(base: string, sourceName: string): Promise<List
   return body.items.flatMap((l): Listing[] => {
     const types: any[] = [l.reservedCommunityTypes ?? []].flat();
     const type = types.map((t) => String(t?.name ?? "")).find((n) => n.startsWith("senior"));
-    if (!type || l.status !== "active") return [];
-    if (HOMELESS.test(`${l.name} ${l.reservedCommunityDescription ?? ""}`)) return [];
+    if (!type || HOMELESS.test(JSON.stringify(l))) {
+      rejected.add(`bloom-${l.id}`);
+      return [];
+    }
+    if (l.status !== "active") return [];
     const addr = l.listingsBuildingAddress ?? {};
     const county = [addr.county, l.jurisdictions?.name, CITY_COUNTY[String(addr.city ?? "").trim().toLowerCase()]].find(isCounty);
     if (!county) return [];

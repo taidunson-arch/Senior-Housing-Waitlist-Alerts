@@ -91,6 +91,11 @@ export interface Opportunity {
   applyUrl: string | null;
   firstSeenAt: string;
   updatedAt: string;
+  /**
+     * When the stage last changed
+     * @nullable
+     */
+  stageChangedAt?: string | null;
   /** Present when one building has several unit options */
   options?: BuildingOption[];
 }
