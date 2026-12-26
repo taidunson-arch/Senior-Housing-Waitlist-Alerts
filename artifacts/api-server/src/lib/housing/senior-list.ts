@@ -27,6 +27,12 @@ interface Row {
   links: string[][];
 }
 
+const HEADINGS = ["PROPERTY", "TYPE OF UNITS / RENT", "ELIGIBILITY", "ACCESSIBILITY / AMENITIES", "HOW TO APPLY?"];
+/** Wording that only belongs inside a table row. */
+const ROW_TEXT = /(minimum|maximum)\s+income|waitlist\s+(open|closed)|senior\s+(housing|building)/i;
+/** The "City, CA 94000" line: each property has at most one. */
+const CITY_LINE = /\bCA\b[\s,]*\d{5}|\bCA\b[\s,.]*$/i;
+
 interface Word { x: number; y: number; width: number; text: string; }
 
 /** Words to lines, top to bottom. Superscripts ("81st") sit slightly high. */
@@ -52,6 +58,8 @@ async function readRows(data: Uint8Array, list: List): Promise<{ rows: Row[]; ed
   const { OPS } = await getResolvedPDFJS();
   const rows: Row[] = [];
   let edition = "";
+  // Counties (or "" for the SF list) whose column headings have been checked.
+  const headed = new Set<string>();
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n);
     const words: Word[] = (await page.getTextContent()).items.flatMap((i: any) =>
@@ -75,27 +83,48 @@ async function readRows(data: Uint8Array, list: List): Promise<{ rows: Row[]; ed
     // A banner box just inside the table's outer borders is not a column.
     const edges = [...vertical].sort((a, b) => a - b)
       .filter((x, i, all) => i === 0 || i === all.length - 1 || (x - all[0]! > 20 && all.at(-1)! - x > 20));
-    // Pages of general resources after a county's table have no borders.
-    if (!edges.length) continue;
-    if (edges.length !== 6 || (list === "All County" && !county)) throw new Error(`Unrecognized table on page ${n} of the Openhouse list`);
+    const unrecognized = (why: string) => new Error(`Unrecognized layout on page ${n} of the Openhouse list: ${why}`);
+    // Pages of general resources after a county's table have no borders. A
+    // table whose borders are not found must not be skipped like one of them.
+    if (!edges.length) {
+      if (ROW_TEXT.test(text)) throw unrecognized("property rows without a table");
+      continue;
+    }
+    if (edges.length !== 6 || (list === "All County" && !county)) throw unrecognized("unexpected columns or county heading");
 
     const links = (await page.getAnnotations()).filter((a: any) => /^https?:/.test(a.url ?? ""));
     // Only lines starting at the left edge are borders; link underlines are not.
     const bands = [...new Set(horizontal.filter((h) => h.x <= edges[0]! + 2).map((h) => h.y))].sort((a, b) => b - a);
+    const outside = words.filter((w) => !(w.y < bands[0]! && w.y >= bands.at(-1)!));
+    if (ROW_TEXT.test(toLines(outside).join("\n"))) throw unrecognized("property text outside the table rows");
     for (let k = 0; k + 1 < bands.length; k++) {
       const inBand = (y: number) => y < bands[k]! && y >= bands[k + 1]!;
       const column = (x: number, c: number) => x >= edges[c]! && x < edges[c + 1]!;
       const cells = [0, 1, 2, 3, 4].map((c) => toLines(words.filter((w) => inBand(w.y) && column(w.x, c))));
       const urls = [0, 1, 2, 3, 4].map((c) =>
         links.filter((a: any) => inBand(a.rect[1]) && column((a.rect[0] + a.rect[2]) / 2, c)).map((a: any) => a.url as string));
-      if (cells[0]![0] === "PROPERTY") continue;
+      if (/^property\b/i.test(cells[0]![0] ?? "")) {
+        if (cells.map((c) => c.join(" ").toUpperCase()).join("|") !== HEADINGS.join("|")) throw unrecognized("different column headings");
+        headed.add(county ?? "");
+        continue;
+      }
+      if (cells.every((lines) => !lines.length)) continue;
+      if (!headed.has(county ?? "")) throw unrecognized("table without column headings");
       // A new property states its status or minimum income at the top;
       // anything else is the rest of a row broken across pages.
       const starts = /^(waitlist|accepting|lottery|closed|open|units available)\b/i.test(cells[4]![0] ?? "")
         || /^minimum/i.test(cells[2]![0] ?? "");
       const previous = rows.at(-1);
-      if (starts || !previous) rows.push({ county: county ?? "", cells, links: urls });
-      else {
+      const hasStreet = cells[0]!.some((l) => /^\d+ /.test(l));
+      if (starts) {
+        // Without any location it is likely a piece of the row above.
+        if (!hasStreet && !cells[0]!.some((l) => /\bCA\b|\bCounty\b/i.test(l))) throw unrecognized("row without an address");
+        rows.push({ county: county ?? "", cells, links: urls });
+      } else {
+        // A leftover never crosses counties or brings a second address.
+        if (!previous || previous.county !== (county ?? "") || (hasStreet && previous.cells[0]!.some((l) => CITY_LINE.test(l)))) {
+          throw unrecognized("row with no recognizable start");
+        }
         cells.forEach((lines, c) => previous.cells[c]!.push(...lines));
         urls.forEach((list, c) => previous.links[c]!.push(...list));
       }
@@ -191,7 +220,8 @@ export async function parseSeniorList(data: Uint8Array, pdfUrl: string, list: Li
   const listings = rows.flatMap((row): Listing[] => {
     const [property, rent, eligibility, , apply] = row.cells.map((c) => c.join(" ")) as [string, string, string, string, string];
     // Two rows run together would lend one property the other's age rule.
-    if (row.cells[2]!.filter((l) => /^minimum income/i.test(l)).length > 1) {
+    if (row.cells[2]!.filter((l) => /^minimum income/i.test(l)).length > 1
+      || row.cells[0]!.filter((l) => CITY_LINE.test(l)).length > 1) {
       throw new Error(`Could not separate rows near ${property.slice(0, 60)}`);
     }
     // The age rule is usually under the unit types, sometimes beside the income.
@@ -201,6 +231,8 @@ export async function parseSeniorList(data: Uint8Array, pdfUrl: string, list: Li
     if (HOMELESS.test(row.cells.flat().join(" "))) return [];
 
     const { phone, ...who } = identity(row.cells[0]!);
+    // A kept property without its own address is likely a fragment of a row.
+    if (!who.address || !who.city) throw new Error(`No address for ${who.name} on the Openhouse ${list} list`);
     let county = row.county;
     if (list === "SF") {
       const mapped = SF_LIST_COUNTIES[who.city?.toLowerCase() ?? ""];

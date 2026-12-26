@@ -39,7 +39,7 @@ Collectors live in `artifacts/api-server/src/lib/housing/`. Sources are checked 
 
 ## Gotchas
 
-_Populate as you build — sharp edges, "always run X before Y" rules._
+- Run `pnpm --filter @workspace/api-server run test` after changing the Openhouse reader. If a new monthly edition fails its layout checks, compare it with the saved samples in `artifacts/api-server/test-fixtures/` before loosening a check.
 
 ## Pointers
 
