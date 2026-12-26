@@ -27,6 +27,13 @@ function propertyKeys(data: Record<string, unknown>): string[] {
   ];
 }
 
+/** A portal entry for one unit size must not borrow the rent of another size. */
+function coversUnitSize(name: string, rent: string): boolean {
+  if (/\bstudios?\b/i.test(name)) return /studio/i.test(rent);
+  const bedrooms = /(\d)[\s-]*(bed|br\b)/i.exec(name)?.[1];
+  return !bedrooms || new RegExp(`\\b${bedrooms}\\s?BR`, "i").test(rent);
+}
+
 async function listings() {
   const rows = await db.select().from(opportunitiesTable);
   const today = pacificDate(new Date());
@@ -38,13 +45,22 @@ async function listings() {
   for (const r of rows) {
     for (const key of propertyKeys(r.data)) seen.set(key, Math.min(seen.get(key) ?? 3, rank(r.sourceId)));
   }
-  return rows.filter((r) => propertyKeys(r.data).every((key) => seen.get(key)! >= rank(r.sourceId))).map((r) => {
+  const shown = rows.filter((r) => propertyKeys(r.data).every((key) => seen.get(key)! >= rank(r.sourceId)));
+  // A monthly-list entry that gives way to another source still lends it its rent.
+  const listRents = new Map<string, string>();
+  for (const r of rows.filter((r) => rank(r.sourceId) === ranks.openhouse && !shown.includes(r))) {
+    const { rent, sourceName } = r.data as unknown as Listing;
+    if (rent) for (const key of propertyKeys(r.data)) listRents.set(key, `${rent} (from ${sourceName})`);
+  }
+  return shown.map((r) => {
     const { trustedUntil, ...data } = r.data as unknown as Omit<Listing, "id">;
+    const listRent = propertyKeys(r.data).map((key) => listRents.get(key)).find(Boolean);
+    const rent = data.rent ?? (listRent && coversUnitSize(data.name, listRent) ? listRent : null);
     // A date can pass between source checks, or while a source is failing.
     let stage = data.stage;
     if (stage === "open" && data.applicationDeadline && data.applicationDeadline < today) stage = "waitlist_closed";
     else if (stage === "open" && trustedUntil && trustedUntil < today) stage = "ask";
-    return { ...data, stage, id: r.id, firstSeenAt: r.firstSeenAt, updatedAt: r.updatedAt };
+    return { ...data, rent, stage, id: r.id, firstSeenAt: r.firstSeenAt, updatedAt: r.updatedAt };
   });
 }
 
