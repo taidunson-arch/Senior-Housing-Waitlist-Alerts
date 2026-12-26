@@ -30,7 +30,7 @@ _Populate as you build — non-obvious choices a reader couldn't infer from the 
 
 ## Product
 
-Collectors live in `artifacts/api-server/src/lib/housing/`. Sources are checked when someone visits (at most hourly); there is no background job. The Openhouse monthly PDF is found through its housing page and parsed by table borders; if the layout changes, the check fails and the last good listings stay (open ones turn to "Call to ask" about two months after the list date).
+Collectors live in `artifacts/api-server/src/lib/housing/`. Sources are checked when someone visits (at most hourly); there is no background job. City and county approvals come from the state's Annual Progress Report data (`approvals.ts`, Sacramento and Yolo only). Those records have no age or homeless field, so only projects with "senior"-type names and lower-income units are kept, and state tax credit filings are used to drop homeless set-asides. The Openhouse monthly PDF is found through its housing page and parsed by table borders; if the layout changes, the check fails and the last good listings stay (open ones turn to "Call to ask" about two months after the list date).
 
 ## User preferences
 

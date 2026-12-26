@@ -14,10 +14,15 @@ const router: IRouter = Router();
 /** Name and street address, loosely matched, within a county. */
 function propertyKeys(data: Record<string, unknown>): string[] {
   const simple = (v: unknown) => String(v ?? "").toLowerCase()
-    .replace(/\b(senior|seniors|apartments?|apts?|homes)\b/g, "").replace(/[^a-z0-9]+/g, "");
+    .replace(/\b(senior|seniors|apartments?|apts?|homes|housing)\b/g, "").replace(/[^a-z0-9]+/g, "");
   const street = /^(\d+)\s+(?:(?:north|south|east|west|n|s|e|w)\.?\s+)?([a-z0-9]+)/i.exec(String(data.address ?? ""));
+  const name = simple(data.name);
+  const city = simple(data.city);
+  // "Elk Grove Old Town" in one source is "Old Town" in Elk Grove in another.
+  const local = city && name.startsWith(city) ? name.slice(city.length) : "";
   return [
-    `${data.county}|${simple(data.name)}`,
+    `${data.county}|${name}`,
+    ...(local ? [`${data.county}|${local}`] : []),
     ...(street ? [`${data.county}|${street[1]}|${street[2]!.toLowerCase()}`] : []),
   ];
 }
@@ -25,11 +30,13 @@ function propertyKeys(data: Record<string, unknown>): string[] {
 async function listings() {
   const rows = await db.select().from(opportunitiesTable);
   const today = pacificDate(new Date());
-  // One entry per property: live portals first, then the monthly list, then HUD's directory.
-  const rank = (sourceId: string) => (sourceId === "hud" ? 2 : sourceId === "openhouse" ? 1 : 0);
+  // One entry per property: live portals and state filings first, then the monthly
+  // list, then HUD's directory, then approval records, which are the oldest news.
+  const ranks: Record<string, number> = { openhouse: 1, hud: 2, approvals: 3 };
+  const rank = (sourceId: string) => ranks[sourceId] ?? 0;
   const seen = new Map<string, number>();
   for (const r of rows) {
-    for (const key of propertyKeys(r.data)) seen.set(key, Math.min(seen.get(key) ?? 2, rank(r.sourceId)));
+    for (const key of propertyKeys(r.data)) seen.set(key, Math.min(seen.get(key) ?? 3, rank(r.sourceId)));
   }
   return rows.filter((r) => propertyKeys(r.data).every((key) => seen.get(key)! >= rank(r.sourceId))).map((r) => {
     const { trustedUntil, ...data } = r.data as unknown as Omit<Listing, "id">;

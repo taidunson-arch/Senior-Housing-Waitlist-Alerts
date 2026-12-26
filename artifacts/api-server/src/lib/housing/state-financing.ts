@@ -67,15 +67,15 @@ async function awardNumbers(url: string): Promise<string[]> {
   }
 }
 
-export async function fetchStateFinancing(): Promise<Listing[]> {
-  const thisYear = Number(pacificDate(new Date()).slice(0, 4));
+/** Every senior filing from the given year's lists through this year's. */
+async function readFilings(fromYear: number, thisYear: number) {
   const found = new Map<string, Applicant>();
   const numbers = new Map<string, Set<string>>();
   const awards = new Map<string, number>();
   const excluded = new Set<string>();
   let files = 0;
   // Oldest first, so that a newer filing replaces an older one.
-  for (let year = thisYear - 2; year <= thisYear; year++) {
+  for (let year = fromYear; year <= thisYear; year++) {
     let page: string;
     try {
       page = await (await fetchOk(`${SITE}/ctcac/${year}/application`)).text();
@@ -101,6 +101,18 @@ export async function fetchStateFinancing(): Promise<Listing[]> {
     }
   }
   if (!files) throw new Error("No state application lists found");
+  return { found, numbers, awards, excluded };
+}
+
+/** Senior projects whose filing, in any of these years, shows a homeless set-aside. */
+export async function fetchHomelessFilings(fromYear: number) {
+  const { found, excluded } = await readFilings(fromYear, Number(pacificDate(new Date()).slice(0, 4)));
+  return [...excluded].map((key) => found.get(key)!).map(({ name, county, city }) => ({ name, county, city }));
+}
+
+export async function fetchStateFinancing(): Promise<Listing[]> {
+  const thisYear = Number(pacificDate(new Date()).slice(0, 4));
+  const { found, numbers, awards, excluded } = await readFilings(thisYear - 2, thisYear);
 
   // Projects with a current-year staff report have been recommended for funding.
   const reports = await (await fetchOk(`${SITE}/ctcac/meeting/staff`)).text();
