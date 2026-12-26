@@ -32,7 +32,7 @@ async function listings() {
   const today = pacificDate(new Date());
   // One entry per property: live portals and state filings first, then the monthly
   // list, then HUD's directory, then approval records, which are the oldest news.
-  const ranks: Record<string, number> = { openhouse: 1, hud: 2, approvals: 3 };
+  const ranks: Record<string, number> = { openhouse: 1, sfseniors: 1, hud: 2, approvals: 3 };
   const rank = (sourceId: string) => ranks[sourceId] ?? 0;
   const seen = new Map<string, number>();
   for (const r of rows) {

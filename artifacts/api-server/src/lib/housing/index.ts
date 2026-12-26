@@ -22,12 +22,12 @@ export const SOURCES: Source[] = [
   { id: "sf", name: "San Francisco DAHLIA portal", url: "https://housing.sfgov.org/listings/for-rent", coverage: "City-program rentals in San Francisco", load: fetchSanFrancisco },
   { id: "state", name: "California tax credit application lists", url: "https://www.treasurer.ca.gov/ctcac/applications", coverage: "Early notice of new senior buildings in all eleven counties", load: fetchStateFinancing },
   { id: "approvals", name: "City and county approval records", url: APPROVALS_PAGE, coverage: "Early notice from city and county approvals and building permits in Sacramento and Yolo. Reported to the state once a year, so it can lag by a year or more", load: fetchApprovals },
-  { id: "openhouse", name: "Openhouse senior housing list", url: LIST_PAGE, coverage: "Senior-only properties from the latest monthly All County list", load: fetchSeniorList },
+  { id: "openhouse", name: "Openhouse senior housing list", url: LIST_PAGE, coverage: "Senior-only properties from the latest monthly All County list", load: () => fetchSeniorList() },
   { id: "hud", name: "HUD senior property map", url: HUD_PAGE, coverage: "Existing HUD-assisted buildings for older adults in all eleven counties", load: fetchHud },
   { id: "shra", name: "Sacramento Housing and Redevelopment Agency", url: "https://www.shra.org", coverage: "Sacramento City and County waitlists" },
   { id: "yolo", name: "Yolo County Housing", url: "https://www.ych.ca.gov", coverage: "Yolo County waitlists" },
   { id: "onedegree", name: "1degree resource directory", url: "https://www.1degree.org/search?page=1&lat=37.775354&lng=-122.419101&state=California&tags=Senior%20housing", coverage: "Senior housing help and organizations near San Francisco. Its terms do not allow automatic reading without written permission" },
-  { id: "sfseniors", name: "San Francisco senior housing list", url: "https://www.sf.gov/sites/default/files/2022-12/OpenHouseListings.pdf", coverage: "Monthly list for seniors in San Francisco" },
+  { id: "sfseniors", name: "Openhouse San Francisco senior list", url: LIST_PAGE, coverage: "Senior-only properties from the latest monthly San Francisco list. Buildings that also admit younger people with disabilities are left out", load: () => fetchSeniorList("SF") },
 ];
 
 const RECHECK_AFTER_MS = 60 * 60 * 1000;
@@ -54,7 +54,7 @@ async function save(sourceId: string, listings: Listing[]) {
   );
   // Leaving the approval records, monthly list or HUD's directory does not say why: a property may
   // no longer qualify as senior-only, so it is removed rather than shown as closed.
-  if (["state", "approvals", "hud", "openhouse"].includes(sourceId)) {
+  if (["state", "approvals", "hud", "openhouse", "sfseniors"].includes(sourceId)) {
     await db.delete(opportunitiesTable).where(gone);
   } else {
     // A listing that leaves a portal is no longer taking applications there.

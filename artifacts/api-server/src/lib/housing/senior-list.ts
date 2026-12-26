@@ -2,13 +2,23 @@ import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
 import { fetchOk, HOMELESS, pacificDate, type Listing, type Stage } from "./types";
 
 /**
- * Reads the current Openhouse "All County" list, a monthly PDF holding one
- * ruled table per county. Only properties whose unit-type heading states a
- * senior age rule are kept; family, veteran, disability and mixed ones are not.
+ * Reads the current Openhouse monthly lists: "All County" (one ruled table per
+ * county) and "SF" (one table with no county headings, which can also hold
+ * nearby Peninsula properties). Only properties that state a senior age rule
+ * are kept; family, veteran, disability and mixed ones are not.
  */
 export const LIST_PAGE = "https://www.openhousesf.org/housing";
 /** An "open" status is no longer trusted this long after the list's own date. */
 const TRUSTED_DAYS = 61;
+
+type List = "All County" | "SF";
+
+/** The SF list has no county headings, so the county comes from the city. */
+const SF_LIST_COUNTIES: Record<string, string> = {
+  "san francisco": "San Francisco",
+  "south san francisco": "San Mateo",
+  "daly city": "San Mateo",
+};
 
 /** One table row: the text lines and links of each of its five columns. */
 interface Row {
@@ -37,7 +47,7 @@ function toLines(words: Word[]): string[] {
   }).filter(Boolean);
 }
 
-async function readRows(data: Uint8Array): Promise<{ rows: Row[]; edition: string }> {
+async function readRows(data: Uint8Array, list: List): Promise<{ rows: Row[]; edition: string }> {
   const pdf = await getDocumentProxy(data);
   const { OPS } = await getResolvedPDFJS();
   const rows: Row[] = [];
@@ -52,36 +62,39 @@ async function readRows(data: Uint8Array): Promise<{ rows: Row[]; edition: strin
       ?.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 
     // Table borders are drawn as very thin filled boxes.
-    const horizontal = new Set<number>();
+    const horizontal: { x: number; y: number }[] = [];
     const vertical = new Set<number>();
     const ops = await page.getOperatorList();
     ops.fnArray.forEach((fn: number, i: number) => {
       const box = fn === OPS.constructPath ? ops.argsArray[i][2] : null;
       if (!box) return;
       const [x0, y0, x1, y1] = box;
-      if (y1 - y0 < 1.5 && x1 - x0 > 80 && x0 < 60) horizontal.add(Math.round(y0));
+      if (y1 - y0 < 1.5 && x1 - x0 > 80 && x0 < 60) horizontal.push({ x: x0, y: Math.round(y0) });
       if (x1 - x0 < 1.5 && y1 - y0 > 10) vertical.add(Math.round(x0));
     });
-    const edges = [...vertical].sort((a, b) => a - b);
+    // A banner box just inside the table's outer borders is not a column.
+    const edges = [...vertical].sort((a, b) => a - b)
+      .filter((x, i, all) => i === 0 || i === all.length - 1 || (x - all[0]! > 20 && all.at(-1)! - x > 20));
     // Pages of general resources after a county's table have no borders.
     if (!edges.length) continue;
-    if (edges.length !== 6 || !county) throw new Error(`Unrecognized table on page ${n} of the Openhouse list`);
+    if (edges.length !== 6 || (list === "All County" && !county)) throw new Error(`Unrecognized table on page ${n} of the Openhouse list`);
 
     const links = (await page.getAnnotations()).filter((a: any) => /^https?:/.test(a.url ?? ""));
-    const bands = [...horizontal].sort((a, b) => b - a);
+    // Only lines starting at the left edge are borders; link underlines are not.
+    const bands = [...new Set(horizontal.filter((h) => h.x <= edges[0]! + 2).map((h) => h.y))].sort((a, b) => b - a);
     for (let k = 0; k + 1 < bands.length; k++) {
       const inBand = (y: number) => y < bands[k]! && y >= bands[k + 1]!;
       const column = (x: number, c: number) => x >= edges[c]! && x < edges[c + 1]!;
       const cells = [0, 1, 2, 3, 4].map((c) => toLines(words.filter((w) => inBand(w.y) && column(w.x, c))));
       const urls = [0, 1, 2, 3, 4].map((c) =>
-        links.filter((a: any) => inBand(a.rect[1]) && column(a.rect[0] + 1, c)).map((a: any) => a.url as string));
+        links.filter((a: any) => inBand(a.rect[1]) && column((a.rect[0] + a.rect[2]) / 2, c)).map((a: any) => a.url as string));
       if (cells[0]![0] === "PROPERTY") continue;
       // A new property states its status or minimum income at the top;
       // anything else is the rest of a row broken across pages.
-      const starts = /^(waitlist|accepting|lottery|closed|open)\b/i.test(cells[4]![0] ?? "")
+      const starts = /^(waitlist|accepting|lottery|closed|open|units available)\b/i.test(cells[4]![0] ?? "")
         || /^minimum/i.test(cells[2]![0] ?? "");
       const previous = rows.at(-1);
-      if (starts || !previous) rows.push({ county, cells, links: urls });
+      if (starts || !previous) rows.push({ county: county ?? "", cells, links: urls });
       else {
         cells.forEach((lines, c) => previous.cells[c]!.push(...lines));
         urls.forEach((list, c) => previous.links[c]!.push(...list));
@@ -98,7 +111,8 @@ function identity(lines: string[]) {
   const text = lines.join("\n");
   const streetAt = lines.findIndex((l) => /^\d+ /.test(l));
   const cityAt = lines.findIndex((l) => /\bCA\b/i.test(l) && /,/.test(l));
-  const name = lines.slice(0, streetAt > 0 ? streetAt : 1).join(" ");
+  // Some rows repeat the property name above the street.
+  const name = [...new Set(lines.slice(0, streetAt > 0 ? streetAt : 1))].join(" ");
   const parts = cityAt < 0 ? [] : lines[cityAt]!.split(",").map((p) => p.trim());
   const stateAt = parts.findIndex((p) => /^CA\b/i.test(p));
   const developer = lines.slice(cityAt + 1).find((l) => !PHONE.test(l) && !/@|^\(|:/.test(l));
@@ -123,6 +137,8 @@ function incomeNote(eligibility: string, rent: string): string {
     sentences.push(`Subsidized units: up to ${limits[0]} for one person. Unsubsidized: up to ${limits[1]}.`);
   } else if (single) {
     sentences.push(`Maximum income for one person: ${single}.`);
+  } else if (/\d+% (of )?AMI/i.test(maximum)) {
+    sentences.push(`Maximum income: ${maximum.match(/\d+% (of )?AMI/i)![0]}.`);
   } else {
     sentences.push("The list gives no maximum income.");
   }
@@ -144,8 +160,8 @@ function deadlineIn(text: string): string | null {
   return m && month ? `${m[3]}-${String(month).padStart(2, "0")}-${m[2]!.padStart(2, "0")}` : null;
 }
 
-export async function parseSeniorList(data: Uint8Array, pdfUrl: string): Promise<Listing[]> {
-  const { rows, edition } = await readRows(data);
+export async function parseSeniorList(data: Uint8Array, pdfUrl: string, list: List = "All County"): Promise<Listing[]> {
+  const { rows, edition } = await readRows(data, list);
   const title = edition.toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 
   const dates = rows.flatMap((r) => [...r.cells[4]!.join(" ").matchAll(/As of (\d{1,2})\/(\d{1,2})\/(\d{2,4})/gi)])
@@ -164,20 +180,26 @@ export async function parseSeniorList(data: Uint8Array, pdfUrl: string): Promise
     }
     // The age rule is usually under the unit types, sometimes beside the income.
     const rule = `${rent} ${eligibility}`;
-    const age = rule.match(/Senior Housing\b\D{0,4}(\d\d)/i)?.[1];
+    const age = rule.match(/Senior (?:Housing|Building)\b\D{0,4}(\d\d)/i)?.[1];
     if (!age || /family|veteran|disabilit/i.test(rule)) return [];
     if (HOMELESS.test(row.cells.flat().join(" "))) return [];
 
     const { phone, ...who } = identity(row.cells[0]!);
-    const status = apply.match(/^(waitlist \w+|accepting applications|lottery \w+|\w+)/i)?.[0] ?? "";
+    let county = row.county;
+    if (list === "SF") {
+      const mapped = SF_LIST_COUNTIES[who.city?.toLowerCase() ?? ""];
+      if (!mapped) throw new Error(`Unknown city for ${who.name} on the Openhouse SF list`);
+      county = mapped;
+    }
+    const status = apply.match(/^(waitlist \w+|open waitlist|units available|accepting applications|lottery \w+|\w+)/i)?.[0] ?? "";
     const stage: Stage = /closed/i.test(status) ? "waitlist_closed"
-      : !stale && /open|accepting/i.test(status) ? "open" : "ask";
-    const howTo = apply.replace(status, "").replace(/As of [\d/]+/gi, "").replace(/\s+([.,])/g, "$1").replace(/(\d{3})- (\d{4})/g, "$1-$2").replace(/\s+/g, " ").trim();
+      : !stale && /open|accepting|available/i.test(status) ? "open" : "ask";
+    const howTo = apply.replace(status, "").replace(/^[\s;,.]+/, "").replace(/(first served) (?=[A-Z])/i, "$1. ").replace(/As of [\d/]+/gi, "").replace(/\s+([.,])/g, "$1").replace(/(\d{3})- (\d{4})/g, "$1-$2").replace(/\s+/g, " ").trim();
     const preference = rent.match(/\*+\s*(Preference[^*]*)/i)?.[1]?.trim();
     return [{
       ...who,
-      id: `openhouse-${who.name.replace(/\//g, "and").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
-      county: row.county,
+      id: `openhouse-${list === "SF" ? "sf-" : ""}${who.name.replace(/\//g, "and").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      county,
       stage,
       units: null,
       minAge: Number(age),
@@ -189,22 +211,27 @@ export async function parseSeniorList(data: Uint8Array, pdfUrl: string): Promise
         preference && `${preference.replace(/\.$/, "")}.`,
         howTo && `How to apply: ${howTo.length > 400 ? `${howTo.slice(0, 400).replace(/\s+\S*$/, "")}…` : howTo}`,
       ].filter(Boolean).join(" "),
-      sourceName: `Openhouse senior housing list, ${title}`,
+      sourceName: `Openhouse ${list === "SF" ? "San Francisco " : ""}senior housing list, ${title}`,
       sourceUrl: row.links[0]![0] ?? pdfUrl,
       applyUrl: row.links[4]![0] ?? null,
       trustedUntil,
     }];
   });
-  // The list has always had many senior buildings; very few means a new layout.
-  if (listings.length < 5) throw new Error(`Only ${listings.length} senior properties found in the Openhouse list`);
+  // All County has always had many senior buildings. The SF list names only a
+  // few, so there the whole table is counted too. Too few means a new layout.
+  const tooFew = list === "SF" ? rows.length < 10 || !listings.length : listings.length < 5;
+  if (tooFew) {
+    throw new Error(`Only ${listings.length} senior properties in ${rows.length} rows of the Openhouse ${list} list`);
+  }
   return listings;
 }
 
-/** The English list is linked as ...All-County.pdf; translations add a suffix. */
-export async function fetchSeniorList(): Promise<Listing[]> {
+/** English lists are linked as ...All-County.pdf and ...SF.pdf; translations add a suffix. */
+export async function fetchSeniorList(list: List = "All County"): Promise<Listing[]> {
   const page = await (await fetchOk(LIST_PAGE)).text();
-  const href = page.match(/href="([^"]*All-County\.pdf)"/i)?.[1];
-  if (!href) throw new Error("No All County list is linked from the Openhouse housing page");
+  const file = list === "SF" ? "SF" : "All-County";
+  const href = page.match(new RegExp(`href="([^"]*-${file}\\.pdf)"`, "i"))?.[1];
+  if (!href) throw new Error(`No ${list} list is linked from the Openhouse housing page`);
   const url = new URL(href, LIST_PAGE).href;
-  return parseSeniorList(new Uint8Array(await (await fetchOk(url)).arrayBuffer()), url);
+  return parseSeniorList(new Uint8Array(await (await fetchOk(url)).arrayBuffer()), url, list);
 }
