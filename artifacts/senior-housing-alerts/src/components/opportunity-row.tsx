@@ -88,6 +88,7 @@ export function OpportunityRow({
               )}
             </Fact>
           )}
+          {item.rent && <Fact label="Rent as listed">{item.rent}</Fact>}
           <Fact label="Age rule">
             {item.minAge === null
               ? 'Not confirmed. Ask the property.'

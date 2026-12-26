@@ -30,6 +30,7 @@ export const ListOpportunitiesResponseItem = zod.object({
   "timing": zod.string().nullable().describe('Plain-language expected timing'),
   "applicationDeadline": zod.coerce.date().nullable(),
   "incomeNote": zod.string().nullable(),
+  "rent": zod.string().nullish().describe('Monthly rent by unit size as the source states it'),
   "notes": zod.string().nullable(),
   "sourceName": zod.string(),
   "sourceUrl": zod.string(),

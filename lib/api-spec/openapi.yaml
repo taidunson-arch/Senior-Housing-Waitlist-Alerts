@@ -94,6 +94,7 @@ components:
         timing: { type: ["string", "null"], description: Plain-language expected timing }
         applicationDeadline: { type: ["string", "null"], format: date }
         incomeNote: { type: ["string", "null"] }
+        rent: { type: ["string", "null"], description: Monthly rent by unit size as the source states it }
         notes: { type: ["string", "null"] }
         sourceName: { type: string }
         sourceUrl: { type: string }

@@ -49,6 +49,11 @@ export interface Opportunity {
   applicationDeadline: string | null;
   /** @nullable */
   incomeNote: string | null;
+  /**
+     * Monthly rent by unit size as the source states it
+     * @nullable
+     */
+  rent?: string | null;
   /** @nullable */
   notes: string | null;
   sourceName: string;

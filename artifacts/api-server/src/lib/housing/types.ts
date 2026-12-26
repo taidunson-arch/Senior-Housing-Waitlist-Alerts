@@ -18,6 +18,8 @@ export interface Listing {
   timing: string | null;
   applicationDeadline: string | null;
   incomeNote: string | null;
+  /** Rent by unit size, only from documents that state it. */
+  rent?: string | null;
   notes: string | null;
   sourceName: string;
   sourceUrl: string;

@@ -154,6 +154,22 @@ function incomeNote(eligibility: string, rent: string): string {
   return sentences.join(" ");
 }
 
+/**
+ * The rent column as the list states it, one entry per unit size. The age rule
+ * and footnotes start with "*" and are left off. Null when no figure is given.
+ */
+function rentBySize(lines: string[]): string | null {
+  const items: string[] = [];
+  for (const line of lines) {
+    if (/^\*|^Senior (Housing|Building)/i.test(line)) break;
+    const startsItem = /^(studio|sro|jr\.?|\d\s?br|or\b|rent\b)/i.test(line);
+    if (startsItem || !items.length) items.push(line);
+    else items[items.length - 1] += ` ${line}`;
+  }
+  const rent = items.join("; ").replace(/\s+\/mo/g, "/mo");
+  return /[$%]/.test(rent) ? rent : null;
+}
+
 function deadlineIn(text: string): string | null {
   const m = text.match(/(?:closes?(?: on)?|due:?|deadline:?)\s+([A-Z][a-z]+) (\d{1,2})\s?(?:st|nd|rd|th)?\s?,\s?(20\d\d)/i);
   const month = m ? new Date(`${m[1]} 1, 2000`).getMonth() + 1 : NaN;
@@ -205,6 +221,7 @@ export async function parseSeniorList(data: Uint8Array, pdfUrl: string, list: Li
       minAge: Number(age),
       timing: `Listed as "${status.toLowerCase()}" as of ${asOf}. Call to confirm.`,
       applicationDeadline: deadlineIn(apply),
+      rent: rentBySize(row.cells[1]!),
       incomeNote: incomeNote(eligibility, rent),
       notes: [
         phone && `Phone ${phone}.`,
