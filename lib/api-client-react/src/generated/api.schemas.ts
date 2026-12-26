@@ -24,6 +24,35 @@ export const OpportunityStage = {
   waitlist_closed: 'waitlist_closed',
 } as const;
 
+export type BuildingOptionStage = typeof BuildingOptionStage[keyof typeof BuildingOptionStage];
+
+
+export const BuildingOptionStage = {
+  planned: 'planned',
+  funded: 'funded',
+  opening_soon: 'opening_soon',
+  open: 'open',
+  ask: 'ask',
+  waitlist_closed: 'waitlist_closed',
+} as const;
+
+export interface BuildingOption {
+  id: string;
+  label: string;
+  stage: BuildingOptionStage;
+  /** @nullable */
+  units: number | null;
+  /** @nullable */
+  applicationDeadline: string | null;
+  /** @nullable */
+  incomeNote: string | null;
+  /** @nullable */
+  rent: string | null;
+  /** @nullable */
+  applyUrl: string | null;
+  sourceUrl: string;
+}
+
 export interface Opportunity {
   id: string;
   name: string;
@@ -62,6 +91,8 @@ export interface Opportunity {
   applyUrl: string | null;
   firstSeenAt: string;
   updatedAt: string;
+  /** Present when one building has several unit options */
+  options?: BuildingOption[];
 }
 
 export interface CountyCount {

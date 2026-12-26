@@ -36,7 +36,18 @@ export const ListOpportunitiesResponseItem = zod.object({
   "sourceUrl": zod.string(),
   "applyUrl": zod.string().nullable(),
   "firstSeenAt": zod.coerce.date(),
-  "updatedAt": zod.coerce.date()
+  "updatedAt": zod.coerce.date(),
+  "options": zod.array(zod.object({
+  "id": zod.string(),
+  "label": zod.string(),
+  "stage": zod.enum(['planned', 'funded', 'opening_soon', 'open', 'ask', 'waitlist_closed']),
+  "units": zod.int().nullable(),
+  "applicationDeadline": zod.coerce.date().nullable(),
+  "incomeNote": zod.string().nullable(),
+  "rent": zod.string().nullable(),
+  "applyUrl": zod.string().nullable(),
+  "sourceUrl": zod.string()
+})).optional().describe('Present when one building has several unit options')
 })
 export const ListOpportunitiesResponse = zod.array(ListOpportunitiesResponseItem)
 

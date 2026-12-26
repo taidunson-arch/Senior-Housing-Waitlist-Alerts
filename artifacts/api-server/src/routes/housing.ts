@@ -7,6 +7,7 @@ import {
   RefreshSourcesResponse,
 } from "@workspace/api-zod";
 import { refresh, SOURCES } from "../lib/housing";
+import { combineOptions, STAGE_ORDER } from "../lib/housing/buildings";
 import { COUNTIES, pacificDate, type Listing } from "../lib/housing/types";
 
 const router: IRouter = Router();
@@ -67,24 +68,28 @@ async function listings() {
     const { rent, sourceName } = r.data as unknown as Listing;
     if (rent) for (const key of propertyKeys(r.data)) listRents.set(key, `${rent} (from ${sourceName})`);
   }
-  return shown.map((r) => {
+  const entries = shown.map((r) => {
     const { trustedUntil, ...data } = r.data as unknown as Omit<Listing, "id">;
-    const listRent = propertyKeys(r.data).map((key) => listRents.get(key)).find(Boolean);
-    const rent = data.rent ?? (listRent && coversUnitSize(data.name, listRent) ? listRent : null);
     // A date can pass between source checks, or while a source is failing.
     let stage = data.stage;
     if (stage === "open" && data.applicationDeadline && data.applicationDeadline < today) stage = "waitlist_closed";
     else if (stage === "open" && trustedUntil && trustedUntil < today) stage = "ask";
-    return { ...data, rent, stage, id: r.id, firstSeenAt: r.firstSeenAt, updatedAt: r.updatedAt };
+    return { ...data, stage, id: r.id, sourceId: r.sourceId, firstSeenAt: r.firstSeenAt, updatedAt: r.updatedAt };
+  });
+  return combineOptions(entries, (entry) => {
+    const rent = propertyKeys({ ...entry }).map((key) => listRents.get(key)).find(Boolean);
+    return rent && coversUnitSize(entry.name, rent) ? rent : null;
   });
 }
 
 // Responses are validated by shape, then sent as-is so dates stay plain strings.
 router.get("/opportunities", async (_req, res) => {
-  const order = ["open", "opening_soon", "ask", "funded", "planned", "waitlist_closed"];
+  // A card with several options sorts by its soonest open one, listed first.
+  const due = (o: Awaited<ReturnType<typeof listings>>[number]) =>
+    ("options" in o ? o.options[0]!.applicationDeadline : o.applicationDeadline) ?? "9999";
   const all = (await listings()).sort(
-    (a, b) => order.indexOf(a.stage) - order.indexOf(b.stage) ||
-      (a.applicationDeadline ?? "9999").localeCompare(b.applicationDeadline ?? "9999") ||
+    (a, b) => STAGE_ORDER.indexOf(a.stage) - STAGE_ORDER.indexOf(b.stage) ||
+      due(a).localeCompare(due(b)) ||
       a.name.localeCompare(b.name),
   );
   ListOpportunitiesResponse.parse(all);

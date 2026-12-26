@@ -6,6 +6,8 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './buildingOption';
+export * from './buildingOptionStage';
 export * from './countyCount';
 export * from './healthStatus';
 export * from './opportunity';

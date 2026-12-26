@@ -19,8 +19,17 @@ export function unfollow(id: string) {
   store.set(next);
 }
 
+/** Every id this card stands for, including unit options once followed alone. */
+export function idsOf(item: Opportunity) {
+  return [item.id, ...(item.options ?? []).map((o) => o.id)];
+}
+
+export function followOf(item: Opportunity, follows: Record<string, Follow>) {
+  return idsOf(item).map((id) => follows[id]).find(Boolean);
+}
+
 export function toggleFollow(item: Opportunity) {
-  if (store.get()[item.id]) unfollow(item.id);
+  if (followOf(item, store.get())) idsOf(item).forEach(unfollow);
   else
     store.set({
       ...store.get(),

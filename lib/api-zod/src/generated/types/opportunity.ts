@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { BuildingOption } from './buildingOption';
 import type { OpportunityStage } from './opportunityStage';
 
 export interface Opportunity {
@@ -45,4 +46,6 @@ export interface Opportunity {
   applyUrl: string | null;
   firstSeenAt: Date;
   updatedAt: Date;
+  /** Present when one building has several unit options */
+  options?: BuildingOption[];
 }

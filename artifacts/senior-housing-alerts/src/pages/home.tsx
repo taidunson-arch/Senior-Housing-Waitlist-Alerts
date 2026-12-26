@@ -11,7 +11,7 @@ import { FilterPanel, NO_FILTERS } from '@/components/filters';
 import { StageHouse } from '@/components/house';
 import { LoadingRows, LoadProblem } from '@/components/load-problem';
 import { OpportunityRow } from '@/components/opportunity-row';
-import { unfollow, useFollows } from '@/lib/follows';
+import { followOf, idsOf, unfollow, useFollows } from '@/lib/follows';
 import { countOf, formatWhen, stageLabel, type Stage } from '@/lib/housing';
 import { isNewSince, markAllSeen, usePreviousVisit } from '@/lib/visit';
 
@@ -71,8 +71,8 @@ export default function Home() {
     return (items ?? []).filter((i) => {
       if (filters.county && i.county !== filters.county) return false;
       if (filters.stage && i.stage !== filters.stage) return false;
-      if (filters.followingOnly && !follows[i.id]) return false;
-      const text = [i.name, i.city, i.county, i.address, i.developer]
+      if (filters.followingOnly && !followOf(i, follows)) return false;
+      const text = [i.name, i.city, i.county, i.address, i.developer, ...(i.options ?? []).map((o) => o.label)]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
@@ -81,7 +81,7 @@ export default function Home() {
   }, [items, filters, follows]);
 
   const missingFollows = items
-    ? Object.entries(follows).filter(([id]) => !items.some((i) => i.id === id))
+    ? Object.entries(follows).filter(([id]) => !items.some((i) => idsOf(i).includes(id)))
     : [];
 
   useEffect(() => {
@@ -314,7 +314,7 @@ export default function Home() {
                       key={item.id}
                       item={item}
                       isNew={isNewSince(item.firstSeenAt, previousVisit)}
-                      follow={follows[item.id]}
+                      follow={followOf(item, follows)}
                       expanded={Boolean(expanded[item.id])}
                       onToggle={() =>
                         setExpanded((e) => ({ ...e, [item.id]: !e[item.id] }))

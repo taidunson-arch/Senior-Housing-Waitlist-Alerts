@@ -101,6 +101,23 @@ components:
         applyUrl: { type: ["string", "null"] }
         firstSeenAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        options:
+          type: array
+          description: Present when one building has several unit options
+          items: { $ref: "#/components/schemas/BuildingOption" }
+    BuildingOption:
+      type: object
+      required: [id, label, stage, units, applicationDeadline, incomeNote, rent, applyUrl, sourceUrl]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        stage: { type: string, enum: [planned, funded, opening_soon, open, ask, waitlist_closed] }
+        units: { type: ["integer", "null"] }
+        applicationDeadline: { type: ["string", "null"], format: date }
+        incomeNote: { type: ["string", "null"] }
+        rent: { type: ["string", "null"] }
+        applyUrl: { type: ["string", "null"] }
+        sourceUrl: { type: string }
     CountyCount:
       type: object
       required: [county, total, open]

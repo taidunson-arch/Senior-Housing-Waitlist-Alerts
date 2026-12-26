@@ -97,6 +97,54 @@ export function OpportunityRow({
           {item.units !== null && <Fact label="Number of homes">{item.units}</Fact>}
         </dl>
 
+        {item.options && (
+          <div className="mt-5">
+            <h4 className="text-xl">Unit options in this building</h4>
+            <ul className="mt-2">
+              {item.options.map((option) => {
+                const due = option.applicationDeadline
+                  ? formatDeadline(option.applicationDeadline)
+                  : null;
+                const link = option.applyUrl ?? option.sourceUrl;
+                return (
+                  <li
+                    key={option.id}
+                    className="flex flex-col gap-3 border-t border-border py-4 sm:flex-row sm:items-center sm:justify-between"
+                    data-testid={`option-${option.id}`}
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold">{option.label}</p>
+                      <p>
+                        {stageLabel(option.stage)}.{' '}
+                        {due ? `Apply by ${due.text}.` : 'No closing date listed.'}
+                        {option.units !== null && ` Homes listed: ${option.units}.`}
+                      </p>
+                      {due?.passed && (
+                        <p className="text-destructive">
+                          This date has passed. Ask the property if they still take names.
+                        </p>
+                      )}
+                      {option.rent && <p>Rent as listed: {option.rent}</p>}
+                      {!item.incomeNote && option.incomeNote && <p>{option.incomeNote}</p>}
+                    </div>
+                    <a
+                      href={link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`btn shrink-0 ${option.stage === 'open' ? 'btn-solid' : 'btn-line'}`}
+                      data-testid={`link-apply-${option.id}`}
+                    >
+                      {option.applyUrl ? applyLabel(option.stage) : 'View the listing'}
+                      <ExternalLink aria-hidden="true" />
+                      <span className="sr-only">for {option.label}, opens in a new tab</span>
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
         {expanded && (
           <div id={detailsId} className="settle mt-5 rounded-lg bg-card p-5">
             <dl className="space-y-3">
